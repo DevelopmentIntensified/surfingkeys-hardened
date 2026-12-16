@@ -87,6 +87,20 @@ describe('_save', () => {
         expect(set.mock.calls[0][0]).not.toHaveProperty('snippets');
     });
 
+    it('keeps typed history out of sync storage', () => {
+        const set = jest.fn().mockImplementation((data, cb) => cb && cb());
+        syncStorage.set = set;
+        _save(syncStorage, {savedAt: 1, findHistory: ['secret'], cmdHistory: ['x'], OmniQueryHistory: ['y'], theme: 't'}, () => {});
+        expect(set).toHaveBeenCalledWith({savedAt: 1, theme: 't'}, expect.any(Function));
+    });
+
+    it('still keeps typed history in local storage', () => {
+        const set = jest.fn().mockImplementation((data, cb) => cb && cb());
+        localStorage.set = set;
+        _save(localStorage, {savedAt: 1, findHistory: ['kept']}, () => {});
+        expect(set).toHaveBeenCalledWith({savedAt: 1, findHistory: ['kept']}, expect.any(Function));
+    });
+
     it('does not write to sync storage when only one key remains after stripping', () => {
         const set = jest.fn();
         syncStorage.set = set;

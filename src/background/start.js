@@ -75,6 +75,15 @@ function _save(storage, data, cb) {
             delete data.snippets;
             delete data.localPath;
         }
+        // What you typed into find, the omnibar and the command line (findHistory,
+        // cmdHistory, ...) stays on this computer only. It is never put into the
+        // browser's sync storage, which would upload it to your browser account.
+        data = Object.assign({}, data);
+        Object.keys(data).forEach(function(k) {
+            if (/History$/.test(k)) {
+                delete data[k];
+            }
+        });
         if (Object.keys(data).length > 1) {
             storage.set(data, cb);
         }
