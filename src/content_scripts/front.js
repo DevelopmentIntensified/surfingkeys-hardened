@@ -16,7 +16,6 @@ import {
     tabOpenLink,
 } from './common/utils.js';
 import { RUNTIME, dispatchSKEvent, runtime } from './common/runtime.js';
-import toMarkdown from './common/pageMarkdown.js';
 import createUiHost from './uiframe.js';
 
 function createFront(insert, normal, hints, visual, browser) {
@@ -71,7 +70,7 @@ function createFront(insert, normal, hints, visual, browser) {
     /*
      * To the relay in the top frame (uiframe.js), which accepts nothing by window
      * message from a content script: page script in the same window could post the
-     * very same message, and run any omnibar command with it -- setProxy included.
+     * very same message, and run any omnibar command with it.
      * The top frame calls it directly; a child frame goes through the background,
      * which page script cannot reach.
      */
@@ -101,25 +100,6 @@ function createFront(insert, normal, hints, visual, browser) {
         }
     }
 
-    /*
-     * Copy runtime.conf keys from this frame into the frontend's.
-     *
-     * The frontend gets the user's snippet settings but never loads the full
-     * settings, so a value the background puts there (useNeovim, set when the
-     * Neovim host is connected) exists only on this side. Copy it from here
-     * rather than asking the background again, so the frontend always picks the
-     * editor this page picks.
-     */
-    self.syncConfToUI = function(keys) {
-        const conf = {};
-        for (const k of keys) {
-            conf[k] = runtime.conf[k];
-        }
-        applyUICommand({
-            action: 'applyUserSettings',
-            userSettings: conf
-        });
-    };
 
     var _listSuggestions = {};
     self.addSearchAlias = function (alias, prompt, url, suggestionURL, listSuggestion, options) {
@@ -302,7 +282,6 @@ function createFront(insert, normal, hints, visual, browser) {
      * @param {HTMLElement} element the target element which the vim editor is launched for, this parameter can also be a string, which will be used as default content in vim editor.
      * @param {function} onWrite a callback function to be executed on written back from vim editor.
      * @param {string} [type=null] the type for the vim editor, which can be `url`, if not provided, it will be tag name of the target element.
-     * @param {boolean} [useNeovim=false] the vim editor will be the embeded JS implementation, if `useNeovim` is true, neovim will be used through natvie messaging.
      * @name Front.showEditor
      *
      * @example
@@ -312,7 +291,7 @@ function createFront(insert, normal, hints, visual, browser) {
      *     }, 'url');
      * });
      */
-    self.showEditor = function(element, onWrite, type, useNeovim) {
+    self.showEditor = function(element, onWrite, type) {
         var content,
             type = type || element.localName,
             initial_line = 0;
@@ -351,9 +330,6 @@ function createFront(insert, normal, hints, visual, browser) {
             initial_line: initial_line,
             content: content
         };
-        if (useNeovim || runtime.conf.useNeovim) {
-            cmd.file_name = `${new URL(window.location.origin).host}/${elementBehindEditor.nodeName.toLowerCase()}`;
-        }
         self.command(cmd);
     };
 
@@ -408,10 +384,6 @@ function createFront(insert, normal, hints, visual, browser) {
     self.openOmnibar = function(args) {
         args.action = 'openOmnibar';
         _userURLsHasCustomOnEnter = false;
-        if (args.type === "LLMChat") {
-            args.extra = args.extra || {};
-            args.extra.url = window.location.href.replace(/\#[^\#]*$/, '');
-        }
         if (args._hasCustomOnEnter) {
             _userURLsHasCustomOnEnter = true;
             delete args._hasCustomOnEnter;
@@ -742,53 +714,6 @@ function createFront(insert, normal, hints, visual, browser) {
      */
     _actions["getPageText"] = function(response) {
         return document.body.innerText;
-    };
-
-    /*
-     * The page as Markdown, for the LLM chat's `read_page` -- see pageMarkdown.js
-     * for why a model is handed that rather than text.
-     */
-    _actions["getPageMarkdown"] = function(response) {
-        return toMarkdown(document.body);
-    };
-
-    /*
-     * The same Markdown, for a chat that is NOT in this tab: the LLM chat's
-     * `read_tab`.
-     *
-     * A second door is needed because the first one is this tab's frontend asking
-     * its own content script over postMessage, and a chat in another tab cannot
-     * reach that far. This one arrives from the background, the only place that can
-     * address a tab it does not live in, and it is sent to frame 0 alone -- so the
-     * top document answers and no iframe answers over it.
-     *
-     * The reply is synchronous by necessity: runtime.js never returns true from its
-     * message listener, so the channel is closed the moment this returns and a
-     * handler that answered later would answer nobody. A conversion that throws is
-     * reported rather than left silent, since silence reaches the model as a
-     * timeout it cannot act on.
-     */
-    runtime.on('getTabMarkdown', function(msg, sender, response) {
-        try {
-            response({markdown: document.body ? toMarkdown(document.body) : ""});
-        } catch (e) {
-            response({error: e.message});
-        }
-    });
-
-    /*
-     * Point the user at a passage on the page, for the LLM chat's
-     * `highlight_on_page`: the answer says what the page says, this says where it
-     * says it. The marks are the ones `/` leaves behind, so `n` walks them and Esc
-     * clears them, and nothing here enters visual mode -- the omnibar still has the
-     * focus while the chat is open.
-     *
-     * Answers with a count rather than a boolean: a query that matched nothing is
-     * something the model has to be told, since it will otherwise report that it
-     * highlighted a phrase the page does not contain.
-     */
-    _actions["highlightOnPage"] = function(message) {
-        return { count: visual.highlightMatches(message.query) };
     };
 
     var _pendingQuery;

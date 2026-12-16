@@ -1,8 +1,8 @@
 {
     "manifest_version": 2,
-    "name": "Surfingkeys",
-    "short_name": "Surfingkeys",
-    "description": "Rich shortcuts to click links/switch tabs/scroll, capture pages, use your browser like vim for productivity.",
+    "name": "Surfingkeys Hardened",
+    "short_name": "SK Hardened",
+    "description": "Keyboard shortcuts for browsing, in the style of vim. A privacy-focused fork of Surfingkeys with no telemetry and no network features.",
     "icons": {
         "16": "icons/16.png",
         "48": "icons/48.png",
@@ -10,7 +10,7 @@
     },
     "commands": {
         "restartext": {
-            "description": "Restart this extenstion."
+            "description": "Restart this extension."
         },
         "previousTab": {
             "description": "Go to the previous tab."
@@ -20,9 +20,6 @@
         },
         "closeTab": {
             "description": "Close the current tab."
-        },
-        "proxyThis": {
-            "description": "Toggle current site in autoproxy_hosts."
         }
     },
     "browser_action": {
@@ -30,12 +27,11 @@
             "16": "icons/16.png",
             "48": "icons/48.png"
         },
-        "default_title": "Surfingkeys",
+        "default_title": "Surfingkeys Hardened",
         "default_popup": "pages/popup.html"
     },
-    "author": "brook hong",
+    "author": "Surfingkeys Hardened contributors (fork of Surfingkeys by brook hong)",
     "permissions": [
-        "nativeMessaging",
         "tabs",
         "history",
         "bookmarks",
@@ -69,9 +65,7 @@
         }
     ],
     "web_accessible_resources": [
-        "pages/neovim.html",
         "pages/emoji.tsv",
-        "pages/l10n.json",
         "pages/frontend.html",
         "pages/pdf_viewer.html",
         "pages/shadow.css"

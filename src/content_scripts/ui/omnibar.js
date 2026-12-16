@@ -23,7 +23,6 @@ import {
     toggleQuote,
 } from '../common/utils.js';
 import { RUNTIME, runtime } from '../common/runtime.js';
-import LLMChat from './llmchat';
 
 const separator = '➤';
 const separatorHtml = `<span class='separator'>${separator}</span>`;
@@ -86,20 +85,6 @@ function createOmnibar(front, clipboard) {
     }
 
     const searchEngine = SearchEngine(self, front);
-
-    /*
-     * The search engines the user has configured, alias -> {prompt, url,
-     * suggestionURL}, live and read-only.
-     *
-     * `addSearchAlias` registers them with this frame and nowhere else, so this is
-     * the only place anything in the UI frame can learn which engines exist -- the
-     * LLM chat's `search_web` tool searches with them (llmtools.js). A live
-     * reference rather than a copy: an alias may be added or removed while a chat
-     * is open.
-     */
-    self.searchAliases = function() {
-        return searchEngine.aliases;
-    };
 
     self.mappings.add(KeyboardUtils.encodeKeystroke("<Ctrl-i>"), {
         annotation: "Edit selected URL with vim editor, then open",
@@ -346,8 +331,7 @@ function createOmnibar(front, clipboard) {
     self.isVisible = () => ui.style.display !== "none";
 
     /**
-     * Copy from the omnibar, whoever is asking -- `<Ctrl-c>` for the listed items,
-     * a handler for whatever it holds (llmchat.js `/copy`).
+     * Copy text from the omnibar (used by `<Ctrl-c>` on the listed items).
      *
      * `clipboard.write` copies by selecting a hidden textarea of its own and running
      * execCommand('copy'), which takes the DOCUMENT's selection -- so the focused
@@ -372,16 +356,8 @@ function createOmnibar(front, clipboard) {
         handler.onInput && handler.onInput.call(this);
     }
     /*
-     * Esc closes the omnibar, unless the handler has something of its own to stop
-     * first -- the LLM chat stops the answer it is working on and stays open, so the
-     * user can read where it got to (llmchat.js `onEsc`).
-     *
-     * Both routes a key can take to the omnibar come through here, because Esc is
-     * MAPPED: `Mode.handleMapKey` runs on window capture, so a mapped key never
-     * reaches the input's own keydown handler, and a stop wired only into the latter
-     * would never run. The mapping is the live route today; the input handler is kept
-     * in step so that the two cannot answer Esc differently, which means a handler's
-     * `onKeydown` must pass Esc back rather than consume it (llmchat.js does).
+     * Esc closes the omnibar, unless the current handler has an `onEsc` that
+     * returns true (meaning it handled Esc itself).
      */
     function escapePressed() {
         if (handler && handler.onEsc && handler.onEsc()) {
@@ -848,7 +824,6 @@ function createOmnibar(front, clipboard) {
     self.addHandler('Containers', OpenContainers(self, front));
     self.addHandler('OmniQuery', OmniQuery(self, front));
     self.addHandler('UserURLs', OpenUserURLs(self, front));
-    self.addHandler('LLMChat', LLMChat(self, front));
 
     front._actions['updateOmnibarResult'] = function(message) {
         self.listWords(message.words);

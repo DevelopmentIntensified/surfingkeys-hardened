@@ -23,19 +23,13 @@ function modifyManifest(browser, mode, buffer) {
         if (mode === "development") {
             manifest.browser_specific_settings = {
                 gecko: {
-                    id: "surfingkeys@github.com"
+                    id: "surfingkeys-hardened@localhost"
                 }
             };
         }
-    } else if (browser === "safari") {
-        manifest.incognito = "split";
-        manifest.options_page = "pages/options.html";
-        manifest.permissions.push("<all_urls>");
-        manifest.background.persistent = false;
     } else {
         // chromium family
         manifest.manifest_version = 3;
-        manifest.permissions.push("proxy");
         manifest.permissions.push("tts");
         manifest.permissions.push("downloads.shelf");
         manifest.permissions.push("favicon");
@@ -51,13 +45,10 @@ function modifyManifest(browser, mode, buffer) {
         ];
         manifest.web_accessible_resources = [
             {
-                "extension_ids": ["*"],
                 "resources": [
                     "_favicon/*",
                     "api.js",
-                    "pages/neovim.html",
                     "pages/emoji.tsv",
-                    "pages/l10n.json",
                     "pages/frontend.html",
                     "pages/pdf_viewer.html",
                     "pages/pdf_viewer.css",
@@ -80,9 +71,6 @@ function modifyManifest(browser, mode, buffer) {
             }
         };
 
-        if (mode === "development") {
-            manifest.key = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAneIRqYRqG/0RoYzpWoyeeO8KxxvWZvIabABbeQyHQ2PFOf81j/O5J28HGAEQJ56AptKMTcTeG2qZga9B2u9k98OmRcGp8BDco6fh1vD6/x0fWfehPeub5IcEcQmCd1lBuVa8AtUqV3C+He5rS4g8dB8g8GRlSPPSiDSVNMv+iwKAk7TbM3TKz6DyFO8eCtWXr6wJCcYeJA+Mub7o8DKIHKgv8XH8+GbJGjeeIUBU7mlGlyS7ivdsG1V6D2/Ldx0O1e6sRn7f9jiC4Xy1N+zgZ7BshYbnlbwedomg1d5kuo5m4rS+8BgTchPPkhkvEs62MI4e+fmQd0oGgs7PtMSrTwIDAQAb";
-        }
     }
 
     // pretty print to JSON with two spaces
@@ -93,6 +81,9 @@ function modifyManifest(browser, mode, buffer) {
 module.exports = (env, argv) => {
     const mode = argv.mode;
     const browser = process.env.browser ? process.env.browser : 'chrome';
+    if (browser !== 'chrome' && browser !== 'firefox') {
+        throw new Error(`Unsupported browser "${browser}". Use "chrome" or "firefox".`);
+    }
     let buildPath = path.resolve(__dirname, `../dist/${mode}/`);
     buildPath += "/" + browser;
     const entry = {
@@ -108,7 +99,6 @@ module.exports = (env, argv) => {
     const pagesCopyOptions = {
         ignore: [
             '**/images/*',
-            '**/neovim.*',
             '**/pdf_viewer.*',
         ]
     };
@@ -127,17 +117,9 @@ module.exports = (env, argv) => {
             }
         }
     ];
-    // The neovim editor needs its page, its renderer and neovim.html wherever the
-    // adapter passes an nvimServer -- which is Chrome and Firefox, but not Safari,
-    // whose native host is the app and runs no neovim.
     if (browser === "chrome") {
+        // Chrome also gets the PDF viewer and the images it uses.
         pagesCopyOptions.ignore = [];
-    } else if (browser === "firefox") {
-        pagesCopyOptions.ignore = pagesCopyOptions.ignore.filter((p) => p !== '**/neovim.*');
-    }
-    if (browser === "chrome" || browser === "firefox") {
-        entry['pages/neovim'] = './src/pages/neovim.js';
-        moduleEntries['pages/neovim_lib'] = './src/nvim/renderer.ts';
     }
     if (browser === "chrome") {
         moduleEntries['api'] = './src/user_scripts/index.js';
@@ -156,29 +138,23 @@ module.exports = (env, argv) => {
     ];
     const module2Plugins = [];
 
-    if (browser !== "safari") {
-        entry['pages/markdown'] = './src/content_scripts/markdown.js';
-        if (mode === "production") {
-            const zipPlugin = new FileManagerPlugin({
-                events: {
-                    onEnd: {
-                        archive: [
-                            {
-                                source: buildPath,
-                                destination: `${buildPath}/sk.zip`
-                            },
-                        ],
-                    },
+    entry['pages/markdown'] = './src/content_scripts/markdown.js';
+    if (mode === "production") {
+        const zipPlugin = new FileManagerPlugin({
+            events: {
+                onEnd: {
+                    archive: [
+                        {
+                            source: buildPath,
+                            destination: `${buildPath}/sk.zip`
+                        },
+                    ],
                 },
-            });
-            module1Plugins.push(zipPlugin);
-            module2Plugins.push(zipPlugin);
-        }
-    } else {
-        pagesCopyOptions.ignore.push('**/markdown.html');
-        pagesCopyOptions.ignore.push('**/donation.png');
+            },
+        });
+        module1Plugins.push(zipPlugin);
+        module2Plugins.push(zipPlugin);
     }
-    console.log(pagesCopyOptions);
 
     const modules = [{
         devtool: false,

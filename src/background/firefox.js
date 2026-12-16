@@ -3,9 +3,6 @@ import {
     getSubSettings,
     start
 } from './start.js';
-import {
-    createNvimServer,
-} from './nvim.js';
 
 function loadRawSettings(keys, cb, defaultSet) {
     var rawSet = defaultSet || {};
@@ -18,9 +15,6 @@ function loadRawSettings(keys, cb, defaultSet) {
         }
         cb(subset);
     });
-}
-
-function _applyProxySettings(proxyConf) {
 }
 
 function _setNewTabUrl(){
@@ -70,8 +64,6 @@ start({
     detectTabTitleChange: true,
     getLatestHistoryItem,
     loadRawSettings,
-    nvimServer: createNvimServer(),
-    _applyProxySettings,
     _setNewTabUrl,
     _getContainerName,
     _getContainers

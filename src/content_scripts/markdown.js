@@ -1,4 +1,3 @@
-import { runtime } from './common/runtime.js';
 import KeyboardUtils from './common/keyboardUtils';
 import {
     createElementWithContent,
@@ -55,26 +54,12 @@ document.addEventListener("surfingkeys:defaultSettingsLoaded", function(evt) {
 
     function previewMarkdown(mk) {
         _source = mk;
-        if (runtime.conf.useLocalMarkdownAPI) {
-            setSanitizedContent(markdownBody, marked.parse(mk));
-        } else {
-            setSanitizedContent(markdownBody, "Loading preview…");
-            httpRequest({
-                url: "https://api.github.com/markdown/raw",
-                data: mk
-            }, function(res) {
-                setSanitizedContent(markdownBody, res.text);
-            });
-        }
+        // Rendered locally. Nothing is sent to any online service.
+        setSanitizedContent(markdownBody, marked.parse(mk));
     }
 
     mapkey('sm', '#99Edit markdown source', function() {
         Front.showEditor(_source, previewMarkdown, 'markdown');
-    });
-
-    mapkey(';s', '#99Switch markdown parser', function() {
-        runtime.conf.useLocalMarkdownAPI = !runtime.conf.useLocalMarkdownAPI;
-        previewMarkdown(_source);
     });
 
     mapkey('cc', '#99Copy generated html code', function() {

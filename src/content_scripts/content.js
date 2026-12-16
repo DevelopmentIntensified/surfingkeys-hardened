@@ -88,14 +88,7 @@ function applyRuntimeConf(normal) {
             RUNTIME('setSurfingkeysIcon', {
                 status: state
             });
-            var proxyMode = "";
-            if (state === "enabled" && runtime.conf.showProxyInStatusBar && resp.proxyMode) {
-                proxyMode = resp.proxyMode;
-                if (["byhost", "always"].indexOf(resp.proxyMode) !== -1) {
-                    proxyMode = "{0}: {1}".format(resp.proxyMode, resp.proxy);
-                }
-            }
-            dispatchSKEvent("front", ['showStatus', [undefined, undefined, undefined, proxyMode]]);
+            dispatchSKEvent("front", ['showStatus', [undefined, undefined, undefined, ""]]);
         }
     });
 }
@@ -160,7 +153,6 @@ function _initModules() {
     RUNTIME('getSettings', null, function(response) {
         var rs = response.settings;
         applySettings(api, normal, rs);
-        front.syncConfToUI(['useNeovim']);
         const disabledSearchAliases = rs.disabledSearchAliases;
         const getUsage = front.getUsage;
         const frontCommand = front.command;

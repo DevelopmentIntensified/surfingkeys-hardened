@@ -1,4 +1,3 @@
-import { encode } from 'js-base64';
 import {
     attachFaviconToImgSrc,
     createElementWithContent,
@@ -184,7 +183,6 @@ const Front = (function() {
     const _usage = document.getElementById('sk_usage');
     const _popup = document.getElementById('sk_popup');
     const _editor = document.getElementById('sk_editor');
-    const _nvim = document.getElementById('sk_nvim');
     const _tabs = document.getElementById('sk_tabs');
     const _banner = document.getElementById('sk_banner');
     const _bubble = document.getElementById('sk_bubble');
@@ -399,7 +397,7 @@ const Front = (function() {
             'vim-like marks',        // 10
             'Settings',              // 11
             'Chrome URLs',           // 12
-            'Proxy',                 // 13
+            'Proxy (removed)',       // 13
             'Misc',                  // 14
             'Insert Mode',           // 15
             'Lurk Mode',             // 16
@@ -429,7 +427,6 @@ const Front = (function() {
                 }
             }).join("");
 
-            help_groups += `<p style='float:right; width:100%; text-align:right'><a href='https://github.com/brookhong/surfingkeys' target='_blank' style='color:#0095dd'>${locale("More help")}</a></p>`;
             cb(help_groups);
         });
     }
@@ -532,71 +529,13 @@ const Front = (function() {
             editor.show(message);
         });
     }
-    let _neovim = null;
-    function renderNvim(message) {
-        if (!_neovim) {
-            _neovim  = new Promise((resolve, reject) => {
-                import(/* webpackIgnore: true */ './neovim_lib.js').then((nvimlib) => {
-                    nvimlib.default(_nvim).then(({nvim, destroy}) => {
-                        function quitNvim() {
-                            normal.enter();
-                            destroy();
-                            self.hidePopup();
-                        }
-                        function rpc(data) {
-                            const [ event, args ] = data;
-                            if (event === "WriteData") {
-                                self.contentCommand({
-                                    action: 'ace_editor_saved',
-                                    data: args[0].join("\r")
-                                });
-                                quitNvim();
-                            }
-                        }
-                        nvim.on('nvim:open', () => {
-                            nvim.on('surfingkeys:rpc', rpc);
-                        });
-                        nvim.on('nvim:close', () => {
-                            nvim.off('surfingkeys:rpc', rpc);
-                            quitNvim();
-                        });
-                        resolve(nvim);
-                    });
-                });
-            });
-        }
-        _neovim.then((nvim) => {
-            normal.exit();
-            RUNTIME('connectNative', {mode: "embed"}, (resp) => {
-                nvim.connect(resp.url, () => {
-                    nvim.command(`call NewScratch("${message.file_name}", "${encode(message.content)}", "${message.type}")`);
-                });
-            });
-        });
-    }
     _actions['showEditor'] = function(message) {
         if (message.onEditorSaved) {
             self.onEditorSaved = message.onEditorSaved;
         }
-        // useNeovim must be honored here, not only by the content script's
-        // Front.showEditor: an editor opened from inside the frontend (the
-        // omnibar's <Ctrl-i>) never passes through that, and would get the Ace
-        // editor whatever the user set. Such a caller has no page element to
-        // name the buffer after, so it gets a generic one. This frame never
-        // loads the full settings, so useNeovim arrives from the content script
-        // (Front.syncConfToUI).
-        if (!message.file_name && runtime.conf.useNeovim) {
-            message.file_name = `frontend/${message.type || "textarea"}`;
-        }
-        if (message.file_name) {
-            showElement(_nvim, () => {
-                renderNvim(message);
-            });
-        } else {
-            showElement(_editor, () => {
-                renderAceEditor(message);
-            });
-        }
+        showElement(_editor, () => {
+            renderAceEditor(message);
+        });
     };
     self.showEditor = _actions['showEditor'];
     _actions['openOmnibar'] = function(message) {
@@ -607,24 +546,6 @@ const Front = (function() {
         });
     };
     self.openOmnibar = _actions['openOmnibar'];
-    /*
-     * Put the omnibar back on screen WITHOUT re-opening it: no `onShow`, so no
-     * `onOpen`, so the handler keeps every bit of state it had. The LLM chat reveals
-     * itself this way to ask about a tool call while hidden (llmchat.js
-     * `confirmToolUse`), and re-opening would reload its conversation from storage
-     * over the live one the call belongs to.
-     *
-     * Only valid for an omnibar that was hidden without being closed -- its mode is
-     * still on the stack and its handler still installed, which is what makes the
-     * keystrokes that answer the prompt land. A closed omnibar has to be opened.
-     *
-     * Deliberately not an `_actions` entry: nothing outside this frame reveals a
-     * hidden chat, and a message that could would let a page put the omnibar up.
-     */
-    self.revealOmnibar = function() {
-        showElement(_omnibar);
-        omnibar.input.focus();
-    };
     _actions['openFinder'] = function() {
         Find.open();
     };
@@ -884,7 +805,7 @@ var StatusBar = (function() {
     // mode: 0
     // search: 1
     // searchResult: 2
-    // proxy: 3
+    // unused (was proxy): 3
     self.show = function(contents, duration) {
         if (timerHide) {
             clearTimeout(timerHide);

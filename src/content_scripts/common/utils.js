@@ -290,28 +290,6 @@ function showPopup(msg) {
     dispatchSKEvent("front", ['showPopup', msg])
 }
 
-/**
- * Send a chat request to the configured LLM provider and stream the response.
- *
- * @param {object[]} messages the messages array, with the first one as the system prompt.
- * @param {function} onChunk a callback on each response chunk.
- * @param {function} [onDone] a callback when the response completes.
- * @returns {boolean} whether the request was started, false if another request is in progress.
- */
-function llmRequest(messages, onChunk, onDone) {
-    if (runtime.bookMessage('llmResponse', (resp) => {
-        if (resp.chunk) {
-            onChunk(resp.chunk);
-        } else if (resp.done) {
-            runtime.releaseMessage('llmResponse');
-            onDone && onDone(resp.message);
-        }
-    })) {
-        RUNTIME("llmRequest", {messages, provider: runtime.conf.defaultLLMProvider});
-        return true;
-    }
-    return false;
-}
 
 function openOmnibar(args) {
     dispatchSKEvent("front", ['openOmnibar', args])
@@ -413,12 +391,13 @@ function parseQueryString(query) {
     return params;
 }
 
+/*
+ * Show an internal error to the user. Nothing is sent anywhere: the details are only
+ * displayed on screen, and also logged to the browser console.
+ */
 function reportIssue(title, description) {
-    title = encodeURIComponent(title);
-    description = "%23%23+Error+details%0A%0A{0}%0A%0ASurfingKeys%3A+{1}%0A%0AChrome%3A+{2}%0A%0AURL%3A+{3}%0A%0A%23%23+Context%0A%0A%2A%2APlease+replace+this+with+a+description+of+how+you+were+using+SurfingKeys.%2A%2A".format(encodeURIComponent(description), chrome.runtime.getManifest().version, encodeURIComponent(navigator.userAgent), encodeURIComponent(window.location.href));
-    var error = '<h2>Uh-oh! The SurfingKeys extension encountered a bug.</h2> <p>Please click <a href="https://github.com/brookhong/Surfingkeys/issues/new?title={0}&body={1}" target=_blank>here</a> to start filing a new issue, append a description of how you were using SurfingKeys before this message appeared, then submit it.  Thanks for your help!</p>'.format(title, description);
-
-    showPopup(error);
+    console.error("[Surfingkeys] " + title + "\n" + description);
+    showPopup("<h2>Surfingkeys hit an internal error</h2><p>{0}</p><pre>{1}</pre>".format(htmlEncode(title), htmlEncode(description)));
 }
 
 function scrollIntoViewIfNeeded(elm, ignoreSize) {
@@ -831,28 +810,14 @@ DOMRect.prototype.has = function (x, y, ex, ey) {
         && x > this.left - ex && x < this.right + ex);
 };
 
+/*
+ * The interface is English only. This hands the caller a function that returns
+ * each string unchanged, so callers that were written for translations still work.
+ */
 function initL10n(cb) {
-    const lang = runtime.conf.language || window.navigator.language;
-    if (lang === "en-US") {
-        cb(function(str) {
-            return str;
-        });
-    } else {
-        fetch(chrome.runtime.getURL("pages/l10n.json")).then(function(res) {
-            return res.json();
-        }).then(function(l10n) {
-            if (typeof(l10n[lang]) === "object") {
-                l10n = l10n[lang];
-                cb(function(str) {
-                    return l10n[str] ? l10n[str] : str;
-                });
-            } else {
-                cb(function(str) {
-                    return str;
-                });
-            }
-        });
-    }
+    cb(function(str) {
+        return str;
+    });
 }
 
 String.prototype.format = function() {
@@ -1236,7 +1201,6 @@ export {
     isElementPartiallyInViewport,
     isInUIFrame,
     listElements,
-    llmRequest,
     locateFocusNode,
     mapInMode,
     openOmnibar,
