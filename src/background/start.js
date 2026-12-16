@@ -1563,7 +1563,18 @@ function start(browser) {
             tabIconStatus[tabId] = message.status;
         }
     };
+    // Only web addresses (http/https) may be fetched on behalf of a page. Other
+    // schemes, such as file:// or chrome://, are refused.
+    function isWebUrl(url) {
+        return typeof url === "string" && /^https?:\/\//i.test(url.trim());
+    }
     self.request = function(message, sender, sendResponse) {
+        if (!isWebUrl(message.url)) {
+            _response(message, sendResponse, {
+                error: "Only http and https addresses can be requested."
+            });
+            return;
+        }
         request(message.url, function(res) {
             _response(message, sendResponse, {
                 text: res
@@ -1575,6 +1586,12 @@ function start(browser) {
         });
     };
     self.requestImage = function(message, sender, sendResponse) {
+        if (!isWebUrl(message.url)) {
+            _response(message, sendResponse, {
+                text: ""
+            });
+            return;
+        }
         fetch(message.url, {
             method: "GET"
         }).then(res => {

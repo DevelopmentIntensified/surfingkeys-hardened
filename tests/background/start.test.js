@@ -1833,6 +1833,19 @@ describe('start', () => {
     });
 
     describe('http requests', () => {
+        it.each([
+            'file:///etc/passwd',
+            'chrome://settings/',
+            'javascript:alert(1)',
+        ])('refuses to fetch %s', async (url) => {
+            mockFetchText('secret');
+            const {dispatch} = bootstrap();
+            const {sendResponse} = dispatch({action: 'request', needResponse: true, url}, senderFor(12));
+            await flushPromises();
+            expect(global.fetch).not.toHaveBeenCalled();
+            expect(sendResponse).toHaveBeenCalledWith({error: expect.stringContaining('http')});
+        });
+
         it('returns the decoded response body', async () => {
             mockFetchText('hello');
             const {dispatch} = bootstrap();

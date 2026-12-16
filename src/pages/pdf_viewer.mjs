@@ -13464,8 +13464,12 @@ const PDFViewerApplication = {
     const params = parseQueryString(queryString);
     file = params.get("file") ?? AppOptions.get("defaultUrl");
 
-      // customized for Surfingkeys
-      // validateFileURL(file);
+    // customized for Surfingkeys Hardened: PDF.js's own check (validateFileURL) is
+    // off because this page opens PDFs from every site. Instead, only web and local
+    // file addresses are accepted, so a page cannot point the viewer at anything else.
+    if (file && !/^(https?|file):\/\//i.test(String(file))) {
+      file = null;
+    }
 
     const fileInput = this._openFileInput = document.createElement("input");
     fileInput.id = "fileInput";

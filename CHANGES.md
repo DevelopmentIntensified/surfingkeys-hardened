@@ -67,6 +67,39 @@ This fork starts from Surfingkeys version 1.19.5
 - **A message from any web page could switch the extension's active frame** through the
   Dictorium message. That handler is gone.
 
+## 3b. Second pass: anything that looked suspicious
+
+- **Hidden iframe that loaded your file system.** The markdown preview page contained an
+  invisible frame pointed at `file:///` (the root of your disk). It was used to pass
+  dictionary lookups around. Removed, together with the message handler that served it
+  (`src/pages/markdown.html`, `src/content_scripts/front.js`).
+- **Site icon lookups were open to every website.** The browser's icon cache
+  (`_favicon/*`) was listed as a resource any web page could load. A website could use
+  that to test which other sites you had visited. Only the extension's own pages can use
+  it now (`config/webpack.config.js`).
+- **Background requests are limited to web addresses.** The background page fetches
+  pages for search suggestions and images. It now refuses anything that is not
+  `http://` or `https://`, so it can never be asked to read `file://` or browser pages
+  (`isWebUrl` in `src/background/start.js`).
+- **PDF viewer address check.** The PDF viewer (PDF.js 4.8.69 from Mozilla, checked
+  line by line against Mozilla's official release; the only differences are clearly
+  marked "customized for Surfingkeys") had its own address check turned off. It now
+  accepts only `http://`, `https://` and `file://` addresses. JavaScript inside PDFs stays
+  turned off.
+- **Removed `.gitattributes`.** It hid every `.md` file and the PDF viewer page from
+  source downloads, and still mentioned old files that are no longer in the project,
+  including `ga.js` (a Google Analytics script from an older version).
+
+What was checked and kept, and why:
+- `new Function(...)` in `src/content_scripts/content.js` and the `'unsafe-eval'` rule
+  for the user-script world in `src/background/start.js`. These run **your own**
+  settings code from the settings page, and nothing else. Without them, custom settings
+  cannot work.
+- Every image (5 icons, 66 PDF viewer icons, 1 loading animation) is a plain image. None
+  of the SVG files contain scripts or links.
+- No code is minified, packed or obfuscated in the source. The only large file is the
+  PDF.js viewer, which is readable and matches Mozilla's release.
+
 ## 4. English only and easier to read
 
 - Removed the Chinese, Korean and other translations (`src/pages/l10n.json`) and
@@ -106,3 +139,4 @@ viewer on Chrome).
   the workflow that closed old issues.
 - Removed the image file `sk.xcf` and the test pages that only the removed screenshot
   tests used.
+- Removed `.gitattributes` (see section 3b).

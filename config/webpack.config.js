@@ -46,7 +46,6 @@ function modifyManifest(browser, mode, buffer) {
         manifest.web_accessible_resources = [
             {
                 "resources": [
-                    "_favicon/*",
                     "api.js",
                     "pages/emoji.tsv",
                     "pages/frontend.html",

@@ -7,11 +7,9 @@ import {
     getBrowserName,
     getDocumentOrigin,
     getElements,
-    getExtensionOrigin,
     httpRequest,
     initSKFunctionListener,
     isEditable,
-    isInUIFrame,
     scrollIntoViewIfNeeded,
 } from './common/utils.js';
 import { RUNTIME, dispatchSKEvent, runtime } from './common/runtime.js';
@@ -410,7 +408,6 @@ function createFront(insert, normal, hints, visual, browser) {
     };
 
     var _inlineQuery = false;
-    var _showQueryResult;
     self.performInlineQuery = function (query, pos, showQueryResult) {
         if (_inlineQuery) {
             if (runtime.conf.autoSpeakOnInlineQuery) {
@@ -424,15 +421,6 @@ function createFront(insert, normal, hints, visual, browser) {
                 showQueryResult(pos, res);
             };
             dispatchSKEvent('user', ["performInlineQuery", query, callbackId]);
-        } else if (isInUIFrame()) {
-            _showQueryResult = function(result) {
-                showQueryResult(pos, result);
-            };
-            document.getElementById("proxyFrame").contentWindow.postMessage({surfingkeys_content_data: {
-                action: "performInlineQuery",
-                pos: pos,
-                query: query
-            }}, "*");
         } else {
             hidePopup();
             self.command({
@@ -803,42 +791,6 @@ function createFront(insert, normal, hints, visual, browser) {
         }
     }
 
-    const extensionOrigin = getExtensionOrigin();
-    /*
-     * Window messages are taken only where the sender can be told apart from page
-     * script: by an origin no page can have, or by being the one frame this page
-     * itself created. Anything else here would let page script run the actions above
-     * -- executeUserCommand, dialogResponse -- as if Surfingkeys had asked.
-     */
-    window.addEventListener('message', function (event) {
-        const data = event.data;
-        if (!data) {
-            return;
-        }
-        const _message = data.surfingkeys_content_data;
-        if (_message === undefined) {
-            return;
-        }
-        if (_message.action === "performInlineQuery" && event.origin === extensionOrigin) {
-            // asked by an extension page through its proxyFrame (see performInlineQuery)
-            self.performInlineQuery(_message.query, _message.pos, function (pos, queryResult) {
-                event.source.postMessage({surfingkeys_content_data: {
-                    action: "performInlineQueryResult",
-                    pos: pos,
-                    result: queryResult
-                }}, event.origin);
-            });
-        } else if (_message.action === "performInlineQueryResult" && _showQueryResult) {
-            const proxyFrame = document.getElementById("proxyFrame");
-            if (!proxyFrame || event.source !== proxyFrame.contentWindow) {
-                return;
-            }
-            _showQueryResult(_message.pos, _message.result);
-        } else {
-            return;
-        }
-        event.stopImmediatePropagation();
-    }, true);
 
     var uiHostDetaching;
     self.attach = function() {

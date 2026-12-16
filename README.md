@@ -29,6 +29,8 @@ to.** It has no telemetry, no analytics, no tracking and no keylogging.
 | Baidu search engine, Chinese "next page" words | Built in | Removed |
 | Safari build | Included (needs a helper app) | Removed. Chrome and Firefox only |
 | Other extensions loading its internal files | Allowed for every extension | Not allowed. Only web pages can load the files the on-screen interface needs |
+| Site icon cache | Any website could look up icons, which can reveal sites you visited | Only the extension's own pages can |
+| Hidden frame on the markdown page | Loaded `file:///` (your disk) in an invisible frame | Removed |
 
 Every change is listed in [CHANGES.md](CHANGES.md).
 
@@ -66,7 +68,7 @@ one is used for.
 | `scripting`, `userScripts` | Run your own settings code in Advanced mode (Chrome). |
 | `clipboardRead`, `clipboardWrite` | Copy and paste with shortcuts, for example `yy` copies the page address. |
 | `tts` | Read text aloud (`gr`, Chrome). |
-| `favicon` | Show site icons in the omnibar. The icons come from the browser's own cache. |
+| `favicon` | Show site icons in the omnibar. The icons come from the browser's own cache, and websites cannot query it. |
 | `cookies`, `contextualIdentities` (Firefox only) | Open links in Firefox containers. Cookie values are never read. |
 
 ## Install
