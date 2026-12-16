@@ -13,7 +13,6 @@ import {
     isEditable,
     isInUIFrame,
     scrollIntoViewIfNeeded,
-    tabOpenLink,
 } from './common/utils.js';
 import { RUNTIME, dispatchSKEvent, runtime } from './common/runtime.js';
 import createUiHost from './uiframe.js';
@@ -413,24 +412,7 @@ function createFront(insert, normal, hints, visual, browser) {
     var _inlineQuery = false;
     var _showQueryResult;
     self.performInlineQuery = function (query, pos, showQueryResult) {
-        if (document.dictEnabled !== undefined) {
-            if (window.location.href.startsWith("chrome://dictorium-query/")) {
-                if (window === top) {
-                    window.location.href = `chrome://dictorium-query/${query}`;
-                } else {
-                    window.postMessage({dictorium_data: { type: 'DictoriumReload', word: query }});
-                }
-            } else {
-                window.postMessage({dictorium_data: {
-                    type: "OpenDictoriumQuery",
-                    word: query,
-                    sentence: "",
-                    pos: pos,
-                    source: window.location.href
-                }});
-            }
-            hidePopup();
-        } else if (_inlineQuery) {
+        if (_inlineQuery) {
             if (runtime.conf.autoSpeakOnInlineQuery) {
                 browser.readText(query);
             }
@@ -452,8 +434,12 @@ function createFront(insert, normal, hints, visual, browser) {
                 query: query
             }}, "*");
         } else {
-            tabOpenLink("https://github.com/brookhong/Surfingkeys/wiki/Register-inline-query");
             hidePopup();
+            self.command({
+                action: "showBanner",
+                content: "No inline query is set up. See Front.registerInlineQuery in docs/API.md.",
+                linger_time: 3000
+            });
         }
     };
 
@@ -463,7 +449,6 @@ function createFront(insert, normal, hints, visual, browser) {
      * @param {object} args `url`: string or function, the dictionary service url or a function to return the dictionary service url, `parseResult`: function, a function to parse result from dictionary service and return a HTML string to render explanation, `headers`: object[optional], in case your dictionary service needs authentication.
      * @name Front.registerInlineQuery
      *
-     * @see [example](https://github.com/brookhong/Surfingkeys/wiki/Register-inline-query).
      */
     self.registerInlineQuery = function() {
         _inlineQuery = true;
@@ -828,14 +813,6 @@ function createFront(insert, normal, hints, visual, browser) {
     window.addEventListener('message', function (event) {
         const data = event.data;
         if (!data) {
-            return;
-        }
-        if (data.dictorium_data) {
-            // make inline query also work on dictorium frame continuously; it is
-            // posted by page script, so it may switch the frame on and nothing more
-            if (data.dictorium_data.type === "DictoriumViewReady") {
-                _actions['activated'](data.dictorium_data);
-            }
             return;
         }
         const _message = data.surfingkeys_content_data;

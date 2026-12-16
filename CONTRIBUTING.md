@@ -1,40 +1,31 @@
-Thank you for willing to contribute on this project.
-
-## Reporting issues
-
-Please use below template to report issue, or you could click menu item from SurfingKeys icon in browser's tool bar.
-
-    ## Error details
-
-
-
-    SurfingKeys: 0.9.22
-
-    Browser: Mozilla/5.0 (Macintosh; Intel Mac OS X 10.12; rv:57.0) Gecko/20100101 Firefox/57.0
-
-    URL: <The_URL_Where_You_Find_The_Issue>
-
-    ## Context
-
-    **Please replace this with a description of how you were using SurfingKeys.**
+# Working on Surfingkeys Hardened
 
 ## Build
 
-    npm install
-    npm run build:prod
+```sh
+npm install
+npm run build:prod                      # Chrome and other Chromium browsers
+browser=firefox npm run build:prod      # Firefox
+npm run build:dev                       # development build (not minified)
+```
 
-    browser=firefox npm run build:prod             # build webextension for firefox
+The output goes to `dist/<production|development>/<chrome|firefox>/`.
 
-    npm run build:dev                         # build development version
-    browser=firefox npm run build:dev         # build development version for firefox
+## Test
 
-## Load Extension
+```sh
+npm test
+```
 
-To load the extension:
-1. Build using npm.
-2. Open the browser's extension page. 
-  - For Chrome, this can be accessed through "chrome://extensions".
-3. Disable the Surfingkeys extension that was installed from the Google Chrome Store.
-4. Enable "Developer mode" then click "Load unpacked."
-5. For versions prior to v1.x, navigate to `<pathToSurfingkeys>/dist/Chrome-extensions`
-6. For version v1.x, navigate to `<pathToSurfingkeys>/dist/<env>/<browser>`.
+## Rules for changes
+
+These keep the fork true to its purpose.
+
+1. **No network requests that the user did not ask for.** No analytics, telemetry,
+   update checks, error reporting or remote configuration.
+2. **No new permissions** unless a feature truly needs one. Explain it in the
+   permissions table in `README.md`.
+3. **No code from the network.** Settings load from local files only.
+4. **Plain English** in the interface, comments and documentation.
+5. **Few dependencies.** Prefer a few lines of local code over a new package.
+6. List every user-visible change in `CHANGES.md`.
