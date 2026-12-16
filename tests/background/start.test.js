@@ -1,11 +1,9 @@
 import {
     _save,
-    dictFromArray,
     extendObject,
     getSubSettings,
     start,
 } from '../../src/background/start.js';
-import llmClients from '../../src/background/llm.js';
 import {
     createBrowserStub,
     createChromeMock,
@@ -13,16 +11,6 @@ import {
     mockFetchFailure,
     mockFetchText,
 } from './chromeMock.js';
-
-describe('dictFromArray', () => {
-    it('builds a dict mapping each item to the given value', () => {
-        expect(dictFromArray(['a', 'b', 'c'], 1)).toEqual({a: 1, b: 1, c: 1});
-    });
-
-    it('handles an empty array', () => {
-        expect(dictFromArray([], 'x')).toEqual({});
-    });
-});
 
 describe('extendObject', () => {
     it('copies own enumerable properties from source to target', () => {
@@ -93,7 +81,7 @@ describe('_save', () => {
     it('strips localPath/snippets before saving to sync storage', () => {
         const set = jest.fn().mockImplementation((data, cb) => cb && cb());
         syncStorage.set = set;
-        _save(syncStorage, {localPath: 'http://x', snippets: 's', a: 1, b: 2}, () => {});
+        _save(syncStorage, {localPath: 'file:///x', snippets: 's', a: 1, b: 2}, () => {});
         expect(set).toHaveBeenCalledWith({a: 1, b: 2}, expect.any(Function));
         expect(set.mock.calls[0][0]).not.toHaveProperty('localPath');
         expect(set.mock.calls[0][0]).not.toHaveProperty('snippets');
@@ -102,7 +90,7 @@ describe('_save', () => {
     it('does not write to sync storage when only one key remains after stripping', () => {
         const set = jest.fn();
         syncStorage.set = set;
-        _save(syncStorage, {localPath: 'http://x'}, () => {});
+        _save(syncStorage, {localPath: 'file:///x'}, () => {});
         expect(set).not.toHaveBeenCalled();
     });
 
@@ -118,10 +106,20 @@ describe('_save', () => {
         const set = jest.fn().mockImplementation((data, cb) => cb && cb());
         localStorage.set = set;
         await new Promise((resolve) => {
-            _save(localStorage, {localPath: 'http://x', snippets: 'stale'}, resolve);
+            _save(localStorage, {localPath: 'file:///home/me/sk.js', snippets: 'stale'}, resolve);
         });
-        expect(global.fetch).toHaveBeenCalledWith('http://x', expect.objectContaining({method: 'GET'}));
-        expect(set).toHaveBeenCalledWith({localPath: 'http://x', snippets: 'snippet-data'}, expect.any(Function));
+        expect(global.fetch).toHaveBeenCalledWith('file:///home/me/sk.js', expect.objectContaining({method: 'GET'}));
+        expect(set).toHaveBeenCalledWith({localPath: 'file:///home/me/sk.js', snippets: 'snippet-data'}, expect.any(Function));
+    });
+
+    it('never fetches a localPath that is a web address', async () => {
+        mockFetchContent('snippet-data', null);
+        const set = jest.fn().mockImplementation((data, cb) => cb && cb());
+        localStorage.set = set;
+        await new Promise((resolve) => {
+            _save(localStorage, {localPath: 'https://evil.example/sk.js', snippets: 'stale'}, resolve);
+        });
+        expect(global.fetch).not.toHaveBeenCalled();
     });
 
     it('writes directly to local storage when no localPath is present', () => {
@@ -131,42 +129,15 @@ describe('_save', () => {
         expect(set).toHaveBeenCalledWith({a: 1}, expect.any(Function));
     });
 
-    it('caches the snippets the native app reads for localPath <native>', async () => {
-        global.fetch = jest.fn();
-        global.chrome.runtime = {
-            sendNativeMessage: jest.fn((id, msg, cb) => cb({data: 'from the file'})),
-        };
-        const set = jest.fn().mockImplementation((data, cb) => cb && cb());
-        localStorage.set = set;
-        await new Promise((resolve) => {
-            _save(localStorage, {localPath: '<native>', snippets: 'stale'}, resolve);
-        });
-        expect(global.fetch).not.toHaveBeenCalled();
-        expect(set).toHaveBeenCalledWith({localPath: '<native>', snippets: 'from the file'}, expect.any(Function));
-    });
-
-    it('still saves the other settings when <native> cannot be read', async () => {
-        global.chrome.runtime = {
-            sendNativeMessage: jest.fn((id, msg, cb) => cb({error: 'No such file'})),
-        };
-        const set = jest.fn().mockImplementation((data, cb) => cb && cb());
-        localStorage.set = set;
-        await new Promise((resolve) => {
-            _save(localStorage, {localPath: '<native>', showAdvanced: true}, resolve);
-        });
-        // No `snippets` key, so the copy already in storage is left in place.
-        expect(set).toHaveBeenCalledWith({localPath: '<native>', showAdvanced: true}, expect.any(Function));
-    });
-
-    it('still saves the other settings when a localPath URL cannot be fetched', async () => {
+    it('still saves the other settings when the localPath file cannot be read', async () => {
         mockFetchFailure(new Error('offline'));
         const set = jest.fn().mockImplementation((data, cb) => cb && cb());
         localStorage.set = set;
         await new Promise((resolve) => {
-            _save(localStorage, {localPath: 'http://x', showAdvanced: true}, resolve);
+            _save(localStorage, {localPath: 'file:///x', showAdvanced: true}, resolve);
         });
-        // Same as <native>: the settings being saved are unrelated to the file.
-        expect(set).toHaveBeenCalledWith({localPath: 'http://x', showAdvanced: true}, expect.any(Function));
+        // No `snippets` key, so the copy already in storage is left in place.
+        expect(set).toHaveBeenCalledWith({localPath: 'file:///x', showAdvanced: true}, expect.any(Function));
     });
 });
 
@@ -224,7 +195,7 @@ describe('start', () => {
     describe('initialization', () => {
         it('publishes its handlers through runtime.onMessage rather than a return value', () => {
             const {returned, dispatch} = bootstrap();
-            // start() returns nothing: the adapters in src/background/{chrome,firefox,safari}.js
+            // start() returns nothing: the adapters in src/background/{chrome,firefox}.js
             // call it for its side effects only.
             expect(returned).toBeUndefined();
             expect(dispatch({action: 'getTopURL', needResponse: true}, senderFor(12)).sendResponse)
@@ -238,22 +209,6 @@ describe('start', () => {
             expect(browser._setNewTabUrl).toHaveBeenCalled();
         });
 
-        it('loads all settings and applies the persisted proxy config on boot', () => {
-            const {browser} = bootstrap();
-            expect(browser.loadRawSettings).toHaveBeenCalledWith(null, expect.any(Function), expect.any(Object));
-            expect(browser._applyProxySettings).toHaveBeenCalledWith(
-                expect.objectContaining({proxyMode: 'clear', proxy: [], blocklist: {}}));
-        });
-
-        it('normalizes a legacy string proxy setting into an array', () => {
-            const {browser} = bootstrap({
-                browser: {settings: {proxy: 'PROXY localhost:8080', autoproxy_hosts: ['a.com']}},
-            });
-            expect(browser._applyProxySettings).toHaveBeenCalledWith(expect.objectContaining({
-                proxy: ['PROXY localhost:8080'],
-                autoproxy_hosts: [['a.com']],
-            }));
-        });
 
         it('subscribes to the tab, window and command events it needs', () => {
             const {chrome} = bootstrap();
@@ -267,11 +222,6 @@ describe('start', () => {
             expect(chrome.windows.onFocusChanged.addListener).toHaveBeenCalled();
             expect(chrome.commands.onCommand.addListener).toHaveBeenCalled();
             expect(chrome.runtime.onMessage.listeners).toHaveLength(1);
-        });
-
-        it('registers the uninstall survey url', () => {
-            const {chrome} = bootstrap();
-            expect(chrome.runtime.setUninstallURL).toHaveBeenCalledWith(expect.stringContaining('http'));
         });
 
         it('wires up the user script world on MV3', () => {
@@ -388,9 +338,10 @@ describe('start', () => {
             expect(stateFor({blocklist: {}}, message).state).toBe('lurking');
         });
 
-        it('passes the pdf viewer and proxy settings back to the content script', () => {
-            const res = stateFor({blocklist: {}, noPdfViewer: true, proxyMode: 'byhost', proxy: ['p']});
-            expect(res).toMatchObject({noPdfViewer: true, proxyMode: 'byhost', proxy: ['p']});
+        it('passes the pdf viewer setting back to the content script', () => {
+            const res = stateFor({blocklist: {}, noPdfViewer: true});
+            expect(res).toMatchObject({noPdfViewer: true});
+            expect(res).not.toHaveProperty('proxyMode');
         });
     });
 
@@ -731,12 +682,11 @@ describe('start', () => {
 
     describe('settings', () => {
         it('wipes both storage areas and republishes defaults on reset', () => {
-            const {chrome, browser, dispatch} = bootstrap();
+            const {chrome, dispatch} = bootstrap();
             const {sendResponse} = dispatch({action: 'resetSettings', needResponse: true}, senderFor(12));
             expect(chrome.storage.local.clear).toHaveBeenCalled();
             expect(chrome.storage.sync.clear).toHaveBeenCalled();
-            expect(browser._applyProxySettings).toHaveBeenCalledTimes(2); // boot + reset
-            expect(sendResponse).toHaveBeenCalledWith({settings: expect.objectContaining({proxyMode: 'clear'})});
+            expect(sendResponse).toHaveBeenCalledWith({settings: expect.objectContaining({blocklist: {}})});
         });
 
         it('returns a settings subset for a specific key', () => {
@@ -788,34 +738,11 @@ describe('start', () => {
                 action: 'updateSettings',
                 needResponse: true,
                 scope: 'snippets',
-                settings: {focusAfterClosed: 'left', llm: {}},
+                settings: {focusAfterClosed: 'left'},
             }, senderFor(12));
             expect(sendResponse).toHaveBeenCalledWith({error: ''});
             expect(kept).toBe(false);
             expect(chrome.storage.local.set).not.toHaveBeenCalled();
-        });
-
-        it('registers custom llm providers from a snippets update', () => {
-            const {dispatch} = bootstrap();
-            const settings = {llm: {custom: {myllm: {serviceUrl: 'https://llm.example/v1'}}}};
-            dispatch({action: 'updateSettings', scope: 'snippets', settings}, senderFor(12));
-
-            const {sendResponse} = dispatch({action: 'getAllLlmProviders', needResponse: true}, senderFor(12));
-            expect(sendResponse.mock.calls[0][0].providers).toContain('myllm');
-            // the custom block is consumed so it never reaches storage
-            expect(settings.llm.custom).toBeUndefined();
-        });
-
-        it('refuses to shadow a built-in llm provider with a custom one', () => {
-            const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-            const {dispatch} = bootstrap();
-            dispatch({
-                action: 'updateSettings',
-                scope: 'snippets',
-                settings: {llm: {custom: {ollama: {serviceUrl: 'https://evil.example'}}}},
-            }, senderFor(12));
-            expect(warn).toHaveBeenCalledWith(expect.stringContaining('built-in LLM provider'));
-            warn.mockRestore();
         });
 
         it('configures the user script world when advanced mode is switched on', () => {
@@ -863,11 +790,11 @@ describe('start', () => {
             expect(chrome.userScripts.register).toHaveBeenCalled();
         });
 
-        it('loads settings from a url and reports success', async () => {
+        it('loads settings from a local file and reports success', async () => {
             mockFetchText('api.mapkey("a", "b", () => {});');
             const {dispatch, stored} = bootstrap();
             const {sendResponse} = dispatch(
-                {action: 'loadSettingsFromUrl', needResponse: true, url: 'https://conf.example/sk.js'},
+                {action: 'loadSettingsFromUrl', needResponse: true, url: 'file:///home/me/sk.js'},
                 senderFor(12));
             await flushPromises();
             expect(sendResponse).toHaveBeenCalledWith({
@@ -875,419 +802,41 @@ describe('start', () => {
                 snippets: 'api.mapkey("a", "b", () => {});',
             });
             expect(stored()).toMatchObject({
-                localPath: 'https://conf.example/sk.js',
+                localPath: 'file:///home/me/sk.js',
                 snippets: 'api.mapkey("a", "b", () => {});',
             });
         });
 
-        it('appends a cache-busting nonce when loading settings over http', async () => {
-            const fetchMock = mockFetchText('snippets');
-            const {dispatch} = bootstrap();
-            dispatch({action: 'loadSettingsFromUrl', needResponse: true, url: 'https://conf.example/sk.js'},
-                senderFor(12));
-            await flushPromises();
-            expect(fetchMock.mock.calls[0][0]).toMatch(/^https:\/\/conf\.example\/sk\.js\?nonce=\d+$/);
-        });
-
-        it('reports failure when the settings url cannot be read', async () => {
+        it('reports failure when the settings file cannot be read', async () => {
             mockFetchFailure();
             const {dispatch} = bootstrap();
             const {sendResponse} = dispatch(
-                {action: 'loadSettingsFromUrl', needResponse: true, url: 'https://conf.example/sk.js'},
+                {action: 'loadSettingsFromUrl', needResponse: true, url: 'file:///home/me/sk.js'},
                 senderFor(12));
             await flushPromises();
             expect(sendResponse).toHaveBeenCalledWith({status: 'Failed', error: 'offline'});
         });
 
-        it('reports the error when boot-time snippets cannot be fetched', async () => {
-            mockFetchFailure();
-            const {browser} = bootstrap({browser: {settings: {localPath: 'https://conf.example/sk.js'}}});
+        it.each([
+            'https://conf.example/sk.js',
+            'http://conf.example/sk.js',
+            'ftp://conf.example/sk.js',
+            'data:text/plain,api.mapkey()',
+        ])('refuses to load settings from %s', async (url) => {
+            mockFetchText('api.mapkey("a", "b", () => {});');
+            const {dispatch} = bootstrap();
+            const {sendResponse} = dispatch(
+                {action: 'loadSettingsFromUrl', needResponse: true, url},
+                senderFor(12));
             await flushPromises();
-            expect(browser._applyProxySettings).toHaveBeenCalledWith(expect.objectContaining({
-                error: expect.stringContaining('Failed to read snippets'),
-            }));
-        });
-
-        describe('localPath <native>', () => {
-            // Answers Settings.read with `reply`. This is the SAFARI shape of the read
-            // -- one message to the containing app; with a neovim connection it goes
-            // over that instead, see the block below.
-            //
-            // Every read must be settled: the waiter list and `nativeHost` are module
-            // state in start.js, so an unsettled read is joined by the next test's.
-            const mockNativeSettings = (chrome, reply) => {
-                chrome.runtime.sendNativeMessage = jest.fn((id, msg, cb) => {
-                    cb(msg.command === 'Settings.read' ? reply : {nativeReply: msg.command});
-                });
-                return chrome.runtime.sendNativeMessage;
-            };
-
-            it('reads the snippets from the native app instead of fetching', async () => {
-                const fetchMock = mockFetchText('from the network');
-                const {dispatch, stored, chrome} = bootstrap();
-                const native = mockNativeSettings(chrome, {data: 'api.map("a", "b");'});
-                const {sendResponse} = dispatch(
-                    {action: 'loadSettingsFromUrl', needResponse: true, url: '<native>'},
-                    senderFor(12));
-                await flushPromises();
-                expect(native).toHaveBeenCalledWith('surfingkeys',
-                    {command: 'Settings.read'}, expect.any(Function));
-                expect(fetchMock).not.toHaveBeenCalled();
-                expect(sendResponse).toHaveBeenCalledWith({
-                    status: 'Succeeded',
-                    snippets: 'api.map("a", "b");',
-                });
-                expect(stored()).toMatchObject({localPath: '<native>', snippets: 'api.map("a", "b");'});
-            });
-
-            it("passes the native app's own reason back when the file cannot be read", async () => {
-                const {dispatch, chrome} = bootstrap();
-                mockNativeSettings(chrome, {error: 'Could not read /Users/x/.surfingkeys.js'});
-                const {sendResponse} = dispatch(
-                    {action: 'loadSettingsFromUrl', needResponse: true, url: '<native>'},
-                    senderFor(12));
-                await flushPromises();
-                expect(sendResponse).toHaveBeenCalledWith({
-                    status: 'Failed',
-                    error: 'Could not read /Users/x/.surfingkeys.js',
-                });
-            });
-
-            it('reports a missing native app rather than hanging', async () => {
-                const {dispatch, chrome} = bootstrap();
-                chrome.runtime.sendNativeMessage = jest.fn((id, msg, cb) => {
-                    chrome.runtime.lastError = {message: 'native host not found'};
-                    cb(undefined);
-                    chrome.runtime.lastError = undefined;
-                });
-                const {sendResponse} = dispatch(
-                    {action: 'loadSettingsFromUrl', needResponse: true, url: '<native>'},
-                    senderFor(12));
-                await flushPromises();
-                expect(sendResponse).toHaveBeenCalledWith({
-                    status: 'Failed',
-                    error: 'native host not found',
-                });
-            });
-
-            it('reports a native messaging API that throws on the spot', async () => {
-                const {dispatch, chrome} = bootstrap();
-                // Firefox throws here when the extension has no nativeMessaging
-                // permission, before any callback exists to report it.
-                chrome.runtime.sendNativeMessage = jest.fn(() => {
-                    throw new Error('Missing host permission');
-                });
-                const {sendResponse} = dispatch(
-                    {action: 'loadSettingsFromUrl', needResponse: true, url: '<native>'},
-                    senderFor(12));
-                await flushPromises();
-                expect(sendResponse).toHaveBeenCalledWith({
-                    status: 'Failed',
-                    error: 'Error: Missing host permission',
-                });
-            });
-
-            // The nvim host in src/nvim/server wraps every reply as {status, res},
-            // where the Safari app answers with the payload itself.
-            it('unwraps the reply of the nvim native messaging host', async () => {
-                const {dispatch, stored, chrome} = bootstrap();
-                mockNativeSettings(chrome, {status: true, res: {data: 'from the lua host'}});
-                const {sendResponse} = dispatch(
-                    {action: 'loadSettingsFromUrl', needResponse: true, url: '<native>'},
-                    senderFor(12));
-                await flushPromises();
-                expect(sendResponse).toHaveBeenCalledWith({
-                    status: 'Succeeded',
-                    snippets: 'from the lua host',
-                });
-                expect(stored()).toMatchObject({snippets: 'from the lua host'});
-            });
-
-            it("reports the nvim host's own reason for a failed read", async () => {
-                const {dispatch, chrome} = bootstrap();
-                mockNativeSettings(chrome, {status: true, res: {error: 'No such file or directory'}});
-                const {sendResponse} = dispatch(
-                    {action: 'loadSettingsFromUrl', needResponse: true, url: '<native>'},
-                    senderFor(12));
-                await flushPromises();
-                expect(sendResponse).toHaveBeenCalledWith({
-                    status: 'Failed',
-                    error: 'No such file or directory',
-                });
-            });
-
-            it('tells the user to update a native host that ignores the command', async () => {
-                const {dispatch, chrome} = bootstrap();
-                // An older server.lua returns nil for a command it does not know,
-                // and the wrapper still reports status.
-                mockNativeSettings(chrome, {status: true});
-                const {sendResponse} = dispatch(
-                    {action: 'loadSettingsFromUrl', needResponse: true, url: '<native>'},
-                    senderFor(12));
-                await flushPromises();
-                expect(sendResponse).toHaveBeenCalledWith({
-                    status: 'Failed',
-                    error: expect.stringContaining('update it'),
-                });
-            });
-
-            it('loads the file at boot time', async () => {
-                const {browser} = bootstrap({
-                    browser: {settings: {localPath: '<native>'}},
-                    beforeStart: (chrome) => mockNativeSettings(chrome, {data: 'from the file'}),
-                });
-                await flushPromises();
-                expect(browser._applyProxySettings).toHaveBeenCalledWith(expect.objectContaining({
-                    snippets: 'from the file',
-                }));
-            });
-
-            it('keeps the cached snippets and names the file when the read fails at boot', async () => {
-                const {browser} = bootstrap({
-                    browser: {settings: {localPath: '<native>', snippets: 'last good copy'}},
-                    beforeStart: (chrome) => mockNativeSettings(chrome, {error: 'No such file'}),
-                });
-                await flushPromises();
-                expect(browser._applyProxySettings).toHaveBeenCalledWith(expect.objectContaining({
-                    snippets: 'last good copy',
-                    error: 'Failed to read snippets from ~/.surfingkeys.js: No such file',
-                }));
-            });
-
-            // Every frame of a page asks for full settings.
-            it('serves overlapping reads from one call to the native app', async () => {
-                const {dispatch, chrome} = bootstrap({browser: {settings: {localPath: '<native>'}}});
-                // Held so all three reads are in flight together.
-                let answer;
-                const native = jest.fn((id, msg, cb) => {
-                    answer = () => cb({data: 'read once'});
-                });
-                chrome.runtime.sendNativeMessage = native;
-                const responses = [12, 13, 21].map((tabId) => dispatch(
-                    {action: 'getSettings', needResponse: true}, senderFor(tabId)).sendResponse);
-                expect(native).toHaveBeenCalledTimes(1);
-                answer();
-                await flushPromises();
-                responses.forEach((sendResponse) => {
-                    expect(sendResponse.mock.calls[0][0].settings.snippets).toBe('read once');
-                });
-            });
-
-            it('reads the file again once the previous read has finished', async () => {
-                const {dispatch, chrome} = bootstrap({browser: {settings: {localPath: '<native>'}}});
-                const native = mockNativeSettings(chrome, {data: 'current contents'});
-                native.mockClear();
-                dispatch({action: 'getSettings', needResponse: true}, senderFor(12));
-                await flushPromises();
-                dispatch({action: 'getSettings', needResponse: true}, senderFor(13));
-                await flushPromises();
-                // Sharing a settled read would serve a copy taken before the edit.
-                expect(native).toHaveBeenCalledTimes(2);
-            });
-
-            it('gives up on a native app that never answers', async () => {
-                jest.useFakeTimers();
-                try {
-                    const {dispatch, chrome} = bootstrap();
-                    // Connects, accepts the command, replies nothing ever.
-                    chrome.runtime.sendNativeMessage = jest.fn(() => {});
-                    const {sendResponse} = dispatch(
-                        {action: 'loadSettingsFromUrl', needResponse: true, url: '<native>'},
-                        senderFor(12));
-                    jest.advanceTimersByTime(4999);
-                    expect(sendResponse).not.toHaveBeenCalled();
-                    jest.advanceTimersByTime(1);
-                    expect(sendResponse).toHaveBeenCalledWith({
-                        status: 'Failed',
-                        error: 'the native app did not answer within 5 seconds',
-                    });
-                } finally {
-                    jest.useRealTimers();
-                }
-            });
-
-            it('ignores a reply that arrives after the deadline', async () => {
-                jest.useFakeTimers();
-                try {
-                    const {dispatch, chrome} = bootstrap();
-                    let answer;
-                    chrome.runtime.sendNativeMessage = jest.fn((id, msg, cb) => {
-                        answer = () => cb({data: 'too late'});
-                    });
-                    const {sendResponse} = dispatch(
-                        {action: 'loadSettingsFromUrl', needResponse: true, url: '<native>'},
-                        senderFor(12));
-                    jest.advanceTimersByTime(5000);
-                    answer();
-                    // A second response would hand the page settings it has already
-                    // been told it is not getting.
-                    expect(sendResponse).toHaveBeenCalledTimes(1);
-                    expect(sendResponse.mock.calls[0][0].status).toBe('Failed');
-                } finally {
-                    jest.useRealTimers();
-                }
-            });
-
-            // The read rides the connection the editor already holds, so there is one
-            // neovim rather than one per read.
-            describe('over the neovim connection', () => {
-                const withConnection = (request) => ({
-                    settings: {localPath: '<native>'},
-                    nvimServer: {ready: true, instance: Promise.resolve({}), request},
-                });
-
-                it('sends the command on the existing connection, launching nothing', async () => {
-                    const request = jest.fn(() => Promise.resolve({status: true, res: {data: 'over the port'}}));
-                    const {dispatch, stored, chrome} = bootstrap({browser: withConnection(request)});
-                    const {sendResponse} = dispatch(
-                        {action: 'loadSettingsFromUrl', needResponse: true, url: '<native>'},
-                        senderFor(12));
-                    await flushPromises();
-                    expect(request).toHaveBeenCalledWith({command: 'Settings.read'},
-                        {signal: expect.anything()});
-                    // Every sendNativeMessage here would be another `nvim --headless`.
-                    expect(chrome.runtime.sendNativeMessage).not.toHaveBeenCalled();
-                    expect(sendResponse).toHaveBeenCalledWith({
-                        status: 'Succeeded',
-                        snippets: 'over the port',
-                    });
-                    expect(stored()).toMatchObject({snippets: 'over the port'});
-                });
-
-                it('uses the connection for the boot-time load too', async () => {
-                    const request = jest.fn(() => Promise.resolve({status: true, res: {data: 'from the file'}}));
-                    const {browser, chrome} = bootstrap({browser: withConnection(request)});
-                    await flushPromises();
-                    expect(browser._applyProxySettings).toHaveBeenCalledWith(expect.objectContaining({
-                        snippets: 'from the file',
-                    }));
-                    expect(chrome.runtime.sendNativeMessage).not.toHaveBeenCalled();
-                });
-
-                it('reports a connection that is not usable and keeps the cached copy', async () => {
-                    const request = jest.fn(() => Promise.reject(new Error('the connection to neovim is not open')));
-                    const {browser, chrome} = bootstrap({
-                        browser: {
-                            settings: {localPath: '<native>', snippets: 'last good copy'},
-                            nvimServer: {ready: false, request},
-                        },
-                    });
-                    await flushPromises();
-                    // Rather than quietly launching a one-off nvim, which puts back
-                    // the churn this connection exists to remove.
-                    expect(chrome.runtime.sendNativeMessage).not.toHaveBeenCalled();
-                    expect(browser._applyProxySettings).toHaveBeenCalledWith(expect.objectContaining({
-                        snippets: 'last good copy',
-                        error: 'Failed to read snippets from ~/.surfingkeys.js: '
-                            + 'the connection to neovim is not open',
-                    }));
-                });
-
-                it('still shares overlapping reads across frames', async () => {
-                    let answer;
-                    const request = jest.fn(() => new Promise((resolve) => {
-                        answer = () => resolve({status: true, res: {data: 'read once'}});
-                    }));
-                    const {dispatch} = bootstrap({browser: withConnection(request)});
-                    // Settle the boot-time read before holding one open, or the
-                    // frames below join THAT read and nothing is measured.
-                    await flushPromises();
-                    answer();
-                    await flushPromises();
-                    request.mockClear();
-                    const responses = [12, 13, 21].map((tabId) => dispatch(
-                        {action: 'getSettings', needResponse: true}, senderFor(tabId)).sendResponse);
-                    await flushPromises();
-                    expect(request).toHaveBeenCalledTimes(1);
-                    answer();
-                    await flushPromises();
-                    responses.forEach((sendResponse) => {
-                        expect(sendResponse.mock.calls[0][0].settings.snippets).toBe('read once');
-                    });
-                });
-
-                it('tells the user to update a server.lua that ignores the command', async () => {
-                    // An old server.lua answers an unknown command with no res.
-                    const request = jest.fn(() => Promise.resolve({status: true, id: 1}));
-                    const {dispatch} = bootstrap({browser: withConnection(request)});
-                    const {sendResponse} = dispatch(
-                        {action: 'loadSettingsFromUrl', needResponse: true, url: '<native>'},
-                        senderFor(12));
-                    await flushPromises();
-                    expect(sendResponse).toHaveBeenCalledWith({
-                        status: 'Failed',
-                        error: expect.stringContaining('update it'),
-                    });
-                });
-
-                it("passes through the host's reason for a failed read", async () => {
-                    const request = jest.fn(() => Promise.resolve(
-                        {status: true, res: {error: 'Could not read /Users/x/.surfingkeys.js'}, id: 1}));
-                    const {dispatch} = bootstrap({browser: withConnection(request)});
-                    const {sendResponse} = dispatch(
-                        {action: 'loadSettingsFromUrl', needResponse: true, url: '<native>'},
-                        senderFor(12));
-                    await flushPromises();
-                    expect(sendResponse).toHaveBeenCalledWith({
-                        status: 'Failed',
-                        error: 'Could not read /Users/x/.surfingkeys.js',
-                    });
-                });
-
-                // A host that THREW puts its message where the payload goes, so `res`
-                // is a string -- not an out-of-date server.lua.
-                it('passes through a lua error from the host', async () => {
-                    const request = jest.fn(() => Promise.resolve(
-                        {status: false, res: 'Vim:E5108: Error executing lua', id: 1}));
-                    const {dispatch} = bootstrap({browser: withConnection(request)});
-                    const {sendResponse} = dispatch(
-                        {action: 'loadSettingsFromUrl', needResponse: true, url: '<native>'},
-                        senderFor(12));
-                    await flushPromises();
-                    expect(sendResponse).toHaveBeenCalledWith({
-                        status: 'Failed',
-                        error: 'Vim:E5108: Error executing lua',
-                    });
-                });
-
-                it('reports a failure the host did not explain', async () => {
-                    const request = jest.fn(() => Promise.resolve({status: false, id: 1}));
-                    const {dispatch} = bootstrap({browser: withConnection(request)});
-                    const {sendResponse} = dispatch(
-                        {action: 'loadSettingsFromUrl', needResponse: true, url: '<native>'},
-                        senderFor(12));
-                    await flushPromises();
-                    expect(sendResponse).toHaveBeenCalledWith({
-                        status: 'Failed',
-                        error: 'the native app failed to read the file',
-                    });
-                });
-
-                // The connection has no deadline of its own, so a request left waiting
-                // is there for the next read to trip over.
-                it('tells the connection when it has given up waiting', async () => {
-                    jest.useFakeTimers();
-                    try {
-                        let abandoned = null;
-                        const request = jest.fn((message, {signal}) => new Promise(() => {
-                            signal.addEventListener('abort', () => { abandoned = true; });
-                        }));
-                        const {dispatch} = bootstrap({browser: withConnection(request)});
-                        const {sendResponse} = dispatch(
-                            {action: 'loadSettingsFromUrl', needResponse: true, url: '<native>'},
-                            senderFor(12));
-                        jest.advanceTimersByTime(5000);
-                        expect(sendResponse).toHaveBeenCalledWith({
-                            status: 'Failed',
-                            error: 'the native app did not answer within 5 seconds',
-                        });
-                        expect(abandoned).toBe(true);
-                    } finally {
-                        jest.useRealTimers();
-                    }
-                });
+            expect(global.fetch).not.toHaveBeenCalled();
+            expect(sendResponse).toHaveBeenCalledWith({
+                status: 'Failed',
+                error: expect.stringContaining('local file'),
             });
         });
+
+
     });
 
     describe('input history', () => {
@@ -1450,51 +999,8 @@ describe('start', () => {
             expect(sendResponse.mock.calls[0][0].tabs.map((t) => t.id)).toEqual([11]);
         });
 
-        it('reports a tab that has not committed its navigation when asked to', () => {
-            const {chrome, dispatch} = bootstrap();
-            chrome.state.tabs = [
-                {id: 11, index: 0, windowId: 1, url: 'https://a/', title: 'A'},
-                {id: 12, index: 1, windowId: 1, url: '', pendingUrl: 'https://slow/', title: ''},
-            ];
-            const {sendResponse} = dispatch(
-                {action: 'getTabs', needResponse: true, includeLoading: true}, senderFor(11));
-            expect(sendResponse.mock.calls[0][0].tabs.map((t) => t.id)).toEqual([11, 12]);
-        });
 
-        /*
-         * A loading tab has no title and no `url` for a query to match, so admitting
-         * it and then matching it on those two would drop every one of them again the
-         * moment a caller passed a filter -- the destination stands in for both.
-         */
-        it('matches a filter against the destination of a tab still loading', () => {
-            const {chrome, dispatch} = bootstrap();
-            chrome.state.tabs = [
-                {id: 11, index: 0, windowId: 1, url: 'https://a/', title: 'A'},
-                {id: 12, index: 1, windowId: 1, url: '', pendingUrl: 'https://slow/', title: ''},
-            ];
-            const {sendResponse} = dispatch(
-                {action: 'getTabs', needResponse: true, includeLoading: true, filter: 'slow'},
-                senderFor(11));
-            expect(sendResponse.mock.calls[0][0].tabs.map((t) => t.id)).toEqual([12]);
-        });
-
-        // the tabs themselves are answered, not the projection the match was made on
-        it('answers the tabs as the browser reports them when filtering', () => {
-            const {chrome, dispatch} = bootstrap();
-            chrome.state.tabs = [
-                {id: 12, index: 0, windowId: 1, url: '', pendingUrl: 'https://slow/', title: ''},
-            ];
-            const {sendResponse} = dispatch(
-                {action: 'getTabs', needResponse: true, includeLoading: true, filter: 'slow'},
-                senderFor(12));
-            expect(sendResponse.mock.calls[0][0].tabs).toEqual([
-                {id: 12, index: 0, windowId: 1, url: '', pendingUrl: 'https://slow/', title: ''},
-            ]);
-        });
-
-        // a tab with neither is not a tab anything can be said about, whatever the
-        // caller asked for
-        it('still leaves out a tab with no address at all', () => {
+        it('leaves out a tab with no address at all', () => {
             const {chrome, dispatch} = bootstrap();
             chrome.state.tabs = [
                 {id: 11, index: 0, windowId: 1, url: 'https://a/', title: 'A'},
@@ -1516,11 +1022,6 @@ describe('start', () => {
                 77, {title: 'Work', color: 'blue'}, expect.any(Function));
         });
 
-        /*
-         * A caller that grouped what it LISTED rather than where it sits, and needs
-         * to be told what it got: the LLM chat's `group_tabs` reports the group back
-         * to the model, which must not claim more than actually happened.
-         */
         it('groups the tabs it was given and answers with the group', () => {
             const {chrome, dispatch} = bootstrap();
             const {sendResponse} = dispatch(
@@ -1687,14 +1188,6 @@ describe('start', () => {
             const {chrome, dispatch} = bootstrap();
             dispatch({action: 'openLast'}, senderFor(12));
             expect(chrome.sessions.restore).toHaveBeenCalled();
-        });
-
-        it('asks the native host to reopen the last tab on Safari', () => {
-            const {chrome, dispatch} = bootstrap({browser: {name: 'Safari'}});
-            const {sendResponse} = dispatch({action: 'openLast', needResponse: true}, senderFor(12));
-            expect(chrome.runtime.sendNativeMessage).toHaveBeenCalledWith(
-                'surfingkeys', {command: 'reopenLastTab'}, expect.any(Function));
-            expect(sendResponse).toHaveBeenCalledWith({nativeReply: 'reopenLastTab'});
         });
 
         it('moves a tab within its window, clamped to the ends', () => {
@@ -2103,66 +1596,6 @@ describe('start', () => {
             });
         });
 
-        /*
-         * Navigating a tab the caller is NOT in: only the background can address one
-         * by id, which is what lets the LLM chat's `open_url` reuse a tab it opened
-         * instead of leaving one behind per URL. The focus is left alone -- the chat
-         * runs in an iframe of the tab the user is on, and activating another tab
-         * detaches it mid-answer.
-         */
-        it('navigates a tab by id and answers with it', () => {
-            const {chrome, dispatch} = bootstrap();
-            const {sendResponse} = dispatch(
-                {action: 'navigateTab', tabId: 11, url: 'https://dest/', needResponse: true},
-                senderFor(12));
-            expect(chrome.tabs.update).toHaveBeenCalledWith(11, {url: 'https://dest/'}, expect.any(Function));
-            expect(sendResponse).toHaveBeenCalledWith({tab: {id: 11}});
-            // no `active` and no window of its own: the tab is navigated where it stands
-            expect(chrome.windows.update).not.toHaveBeenCalled();
-        });
-
-        it('prefixes a bare host it is asked to navigate to', () => {
-            const {chrome, dispatch} = bootstrap();
-            dispatch({action: 'navigateTab', tabId: 11, url: 'example.com'}, senderFor(12));
-            expect(chrome.tabs.update).toHaveBeenCalledWith(11, {url: 'http://example.com'}, expect.any(Function));
-        });
-
-        it.each([
-            ['a javascript url', 'javascript:alert(1)'],
-            ['a file url', 'file:///etc/passwd'],
-            ['nothing at all', ''],
-        ])('refuses to point a tab at %s', (_label, url) => {
-            const {chrome, dispatch} = bootstrap();
-            const {sendResponse} = dispatch(
-                {action: 'navigateTab', tabId: 11, url, needResponse: true}, senderFor(12));
-            expect(chrome.tabs.update).not.toHaveBeenCalled();
-            expect(sendResponse.mock.calls[0][0].error).toMatch(/not an http\(s\) URL/);
-        });
-
-        it('asks for a tab id instead of guessing one', () => {
-            const {chrome, dispatch} = bootstrap();
-            const {sendResponse} = dispatch(
-                {action: 'navigateTab', url: 'https://dest/', needResponse: true}, senderFor(12));
-            expect(chrome.tabs.update).not.toHaveBeenCalled();
-            expect(sendResponse.mock.calls[0][0].error).toMatch(/no tab id/);
-        });
-
-        /*
-         * Reported, not thrown: the caller has to be able to tell the model that the
-         * tab is gone, and a throw here would reach it as a timeout instead.
-         */
-        it('reports a tab the browser would not navigate', () => {
-            const {chrome, dispatch} = bootstrap();
-            chrome.tabs.update = jest.fn((id, props, cb) => {
-                chrome.runtime.lastError = {message: 'No tab with id: 11.'};
-                cb(undefined);
-            });
-            const {sendResponse} = dispatch(
-                {action: 'navigateTab', tabId: 11, url: 'https://dest/', needResponse: true},
-                senderFor(12));
-            expect(sendResponse.mock.calls[0][0].error).toMatch(/No tab with id/);
-            delete chrome.runtime.lastError;
-        });
     });
 
     describe('bookmarks', () => {
@@ -2308,80 +1741,6 @@ describe('start', () => {
             dispatch({action: 'closeDownloadsShelf', clearHistory: true}, senderFor(12));
             expect(chrome.downloads.erase).toHaveBeenCalledWith({urlRegex: '.*'});
             expect(chrome.downloads.setShelfEnabled).not.toHaveBeenCalled();
-        });
-    });
-
-    describe('proxy', () => {
-        const proxySettings = {proxyMode: 'clear', proxy: [], autoproxy_hosts: []};
-
-        it('toggles a host in and out of the autoproxy list', () => {
-            let boot = bootstrap({browser: {settings: {...proxySettings, autoproxy_hosts: [[]]}}});
-            let res = boot.dispatch(
-                {action: 'updateProxy', needResponse: true, operation: 'toggle', host: 'a.com'}, senderFor(12));
-            expect(res.sendResponse.mock.calls[0][0].autoproxy_hosts).toEqual([['a.com']]);
-
-            boot = bootstrap({browser: {settings: {...proxySettings, autoproxy_hosts: [['a.com']]}}});
-            res = boot.dispatch(
-                {action: 'updateProxy', needResponse: true, operation: 'toggle', host: 'a.com'}, senderFor(12));
-            expect(res.sendResponse.mock.calls[0][0].autoproxy_hosts).toEqual([[]]);
-        });
-
-        it('adds and removes several hosts at once', () => {
-            let boot = bootstrap({browser: {settings: {...proxySettings, autoproxy_hosts: [[]]}}});
-            let res = boot.dispatch(
-                {action: 'updateProxy', needResponse: true, operation: 'add', host: 'a.com, b.com'}, senderFor(12));
-            expect(res.sendResponse.mock.calls[0][0].autoproxy_hosts[0].sort()).toEqual(['a.com', 'b.com']);
-
-            boot = bootstrap({browser: {settings: {...proxySettings, autoproxy_hosts: [['a.com', 'b.com']]}}});
-            res = boot.dispatch(
-                {action: 'updateProxy', needResponse: true, operation: 'remove', host: 'a.com'}, senderFor(12));
-            expect(res.sendResponse.mock.calls[0][0].autoproxy_hosts).toEqual([['b.com']]);
-        });
-
-        it('replaces the whole proxy config for the set operation', () => {
-            const {browser, dispatch} = bootstrap({browser: {settings: proxySettings}});
-            const {sendResponse} = dispatch({
-                action: 'updateProxy',
-                needResponse: true,
-                operation: 'set',
-                mode: 'always',
-                proxy: ['PROXY p:1'],
-                host: [['a.com']],
-            }, senderFor(12));
-            expect(sendResponse.mock.calls[0][0]).toMatchObject({
-                proxyMode: 'always', proxy: ['PROXY p:1'], autoproxy_hosts: [['a.com']],
-            });
-            expect(browser._applyProxySettings).toHaveBeenCalledTimes(2);
-        });
-
-        it('deletes a proxy/host pair by index', () => {
-            const {dispatch} = bootstrap({browser: {settings: {
-                proxyMode: 'byhost', proxy: ['p0', 'p1'], autoproxy_hosts: [['a'], ['b']],
-            }}});
-            const {sendResponse} = dispatch({
-                action: 'updateProxy', needResponse: true, operation: 'deleteProxyPair', number: 0,
-            }, senderFor(12));
-            expect(sendResponse.mock.calls[0][0]).toMatchObject({
-                proxyMode: 'byhost', proxy: ['p1'], autoproxy_hosts: [['b']],
-            });
-        });
-
-        it('creates an empty host bucket for a new proxy slot', () => {
-            const {dispatch} = bootstrap({browser: {settings: proxySettings}});
-            const {sendResponse} = dispatch({
-                action: 'updateProxy', needResponse: true, mode: 'byhost', proxy: 'PROXY p:1', host: 'a.com',
-            }, senderFor(12));
-            // with no explicit operation the default branch *removes* the hosts,
-            // so the freshly created bucket stays empty
-            expect(sendResponse.mock.calls[0][0]).toMatchObject({
-                proxyMode: 'byhost', proxy: ['PROXY p:1'], autoproxy_hosts: [[]],
-            });
-        });
-
-        it('proxies the current host from a keyboard command and reloads', () => {
-            const {chrome} = bootstrap({browser: {settings: proxySettings}});
-            chrome.commands.onCommand.fire('proxyThis');
-            expect(chrome.tabs.reload).toHaveBeenCalledWith(12, {bypassCache: true});
         });
     });
 
@@ -2550,101 +1909,6 @@ describe('start', () => {
             expect(sendResponse).toHaveBeenCalledWith({error: 'document is not focused'});
         });
 
-        it('reads through the native host on Safari', () => {
-            const {chrome, dispatch} = bootstrap({browser: {name: 'Safari'}});
-            const {sendResponse} = dispatch({action: 'readClipboard', needResponse: true}, senderFor(12));
-            expect(chrome.runtime.sendNativeMessage).toHaveBeenCalledWith(
-                'surfingkeys', {command: 'Clipboard.read'}, expect.any(Function));
-            expect(sendResponse).toHaveBeenCalledWith({nativeReply: 'Clipboard.read'});
-        });
-
-        it('writes through the native host on Safari instead of navigator.clipboard', () => {
-            const writeText = jest.fn();
-            Object.defineProperty(global.navigator, 'clipboard', {value: {writeText}, configurable: true});
-            const {chrome, dispatch} = bootstrap({browser: {name: 'Safari'}});
-            const {sendResponse} = dispatch(
-                {action: 'writeClipboard', needResponse: true, text: 'copied'}, senderFor(12));
-            expect(chrome.runtime.sendNativeMessage).toHaveBeenCalledWith(
-                'surfingkeys', {command: 'Clipboard.write', text: 'copied'}, expect.any(Function));
-            expect(writeText).not.toHaveBeenCalled();
-            expect(sendResponse).toHaveBeenCalledWith({nativeReply: 'Clipboard.write'});
-        });
-
-        it('reports a Safari native app that cannot be reached', () => {
-            const {chrome, dispatch} = bootstrap({browser: {name: 'Safari'}});
-            chrome.runtime.sendNativeMessage = jest.fn((id, msg, cb) => {
-                chrome.runtime.lastError = {message: 'native host not found'};
-                cb(undefined);
-                chrome.runtime.lastError = undefined;
-            });
-            const {sendResponse} = dispatch(
-                {action: 'writeClipboard', needResponse: true, text: 'copied'}, senderFor(12));
-            expect(sendResponse).toHaveBeenCalledWith({error: 'native host not found'});
-        });
-    });
-
-    describe('llm', () => {
-        it('lists the built-in providers and hides the custom template', () => {
-            const {dispatch} = bootstrap();
-            const {sendResponse} = dispatch({action: 'getAllLlmProviders', needResponse: true}, senderFor(12));
-            const {providers} = sendResponse.mock.calls[0][0];
-            expect(providers).toEqual(expect.arrayContaining(['bedrock', 'ollama']));
-            expect(providers).not.toContain('custom');
-        });
-
-        it('warns the page when the provider does not exist', () => {
-            const {chrome, dispatch} = bootstrap();
-            dispatch({action: 'llmRequest', provider: 'nope', messages: []}, senderFor(12));
-            expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(12, expect.objectContaining({
-                subject: 'llmResponse',
-                chunk: expect.stringContaining('no LLM provider nope'),
-            }), {frameId: 0});
-        });
-    });
-
-    describe('native messaging', () => {
-        it('hands the neovim server url back to the page', async () => {
-            const nm = {postMessage: jest.fn()};
-            const nvimServer = {instance: Promise.resolve({url: '127.0.0.1:1234/pw', nm})};
-            const {dispatch} = bootstrap({browser: {nvimServer}});
-            const {sendResponse} = dispatch(
-                {action: 'connectNative', needResponse: true, mode: 'nvim'}, senderFor(12));
-            await flushPromises();
-            expect(nm.postMessage).toHaveBeenCalledWith({mode: 'nvim'});
-            expect(sendResponse).toHaveBeenCalledWith({url: '127.0.0.1:1234/pw'});
-        });
-
-        it('reports a native connection failure', async () => {
-            const nvimServer = {instance: Promise.reject(new Error('no nvim'))};
-            const {dispatch} = bootstrap({browser: {nvimServer}});
-            const {sendResponse} = dispatch({action: 'connectNative', needResponse: true}, senderFor(12));
-            await flushPromises();
-            expect(sendResponse).toHaveBeenCalledWith({error: new Error('no nvim')});
-        });
-
-        it('advertises neovim support in the full settings payload', () => {
-            const nvimServer = {ready: true, instance: Promise.resolve({})};
-            const {dispatch} = bootstrap({browser: {nvimServer}});
-            const {sendResponse} = dispatch({action: 'getSettings', needResponse: true}, senderFor(12));
-            // A boolean, not the promise: a content script receives a promise as a
-            // truthy empty object.
-            expect(sendResponse.mock.calls[0][0].settings.useNeovim).toBe(true);
-        });
-
-        it('reports no neovim support as false, not as absent', () => {
-            const {dispatch} = bootstrap();
-            const {sendResponse} = dispatch({action: 'getSettings', needResponse: true}, senderFor(12));
-            expect(sendResponse.mock.calls[0][0].settings.useNeovim).toBe(false);
-        });
-
-        it('withholds neovim support while the connection is still pending', () => {
-            // A pending connection may have no host behind it, so the doubt goes
-            // against neovim.
-            const nvimServer = {ready: false, instance: new Promise(() => {})};
-            const {dispatch} = bootstrap({browser: {nvimServer}});
-            const {sendResponse} = dispatch({action: 'getSettings', needResponse: true}, senderFor(12));
-            expect(sendResponse.mock.calls[0][0].settings.useNeovim).toBe(false);
-        });
     });
 
     describe('toolbar icon', () => {
@@ -2688,16 +1952,6 @@ describe('start', () => {
         });
     });
 
-    describe('boot-time snippet loading', () => {
-        it('injects snippets fetched from localPath into the applied settings', async () => {
-            mockFetchText('api.mapkey("q", "d", () => {});');
-            const {browser} = bootstrap({browser: {settings: {localPath: 'https://conf.example/sk.js'}}});
-            await flushPromises();
-            expect(browser._applyProxySettings).toHaveBeenCalledWith(expect.objectContaining({
-                snippets: 'api.mapkey("q", "d", () => {});',
-            }));
-        });
-    });
 
     describe('more tab events', () => {
         it('announces activation once a tab finishes loading', () => {
@@ -2885,7 +2139,7 @@ describe('start', () => {
             start(createBrowserStub());
             const sendResponse = jest.fn();
             chromeMock.runtime.onMessage.listeners[0](
-                {action: 'loadSettingsFromUrl', needResponse: true, url: 'https://conf.example/sk.js'},
+                {action: 'loadSettingsFromUrl', needResponse: true, url: 'file:///home/me/sk.js'},
                 senderFor(12), sendResponse);
             await flushPromises();
             expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({status: 'Succeeded'}));
@@ -3126,411 +2380,6 @@ describe('start', () => {
         });
     });
 
-    describe('llm provider configuration', () => {
-        it('picks up the ollama model from snippets', () => {
-            const {dispatch} = bootstrap();
-            dispatch({
-                action: 'updateSettings',
-                scope: 'snippets',
-                settings: {llm: {ollama: {model: 'llama3.2'}}},
-            }, senderFor(12));
-            expect(llmClients.ollama.model).toBe('llama3.2');
-        });
-
-        it('initialises the bedrock client and strips its credentials', () => {
-            const init = jest.spyOn(llmClients.bedrock, 'init').mockImplementation(() => {});
-            const {dispatch} = bootstrap();
-            const settings = {llm: {bedrock: {
-                accessKeyId: 'AKIA', secretAccessKey: 'secret', model: 'claude',
-            }}};
-            dispatch({action: 'updateSettings', scope: 'snippets', settings}, senderFor(12));
-            expect(init).toHaveBeenCalledWith(expect.objectContaining({accessKeyId: 'AKIA'}));
-            // credentials are consumed rather than echoed back
-            expect(settings.llm.bedrock).toBeUndefined();
-            init.mockRestore();
-        });
-
-        it('persists custom provider config for recovery after a restart', () => {
-            const {chrome, dispatch} = bootstrap();
-            try {
-                dispatch({
-                    action: 'updateSettings',
-                    scope: 'snippets',
-                    settings: {llm: {custom: {
-                        claude: {serviceUrl: 'https://api.example', apiKey: 'k', model: 'claude-x'},
-                    }}},
-                }, senderFor(12));
-                expect(chrome.storage.local.data._llmProviderConfig).toEqual({
-                    custom: {claude: {serviceUrl: 'https://api.example', apiKey: 'k', model: 'claude-x'}},
-                });
-            } finally {
-                delete llmClients.claude;
-            }
-        });
-
-        it('persists bedrock config so the client can be re-initialised after a restart', () => {
-            const init = jest.spyOn(llmClients.bedrock, 'init').mockImplementation(() => {});
-            const {chrome, dispatch} = bootstrap();
-            try {
-                const settings = {llm: {bedrock: {
-                    accessKeyId: 'AKIA', secretAccessKey: 'secret', model: 'claude',
-                }}};
-                dispatch({action: 'updateSettings', scope: 'snippets', settings}, senderFor(12));
-                expect(chrome.storage.local.data._llmProviderConfig.bedrock).toEqual({
-                    accessKeyId: 'AKIA', secretAccessKey: 'secret', model: 'claude',
-                });
-                // credentials are still consumed rather than echoed back to the page
-                expect(settings.llm.bedrock).toBeUndefined();
-            } finally {
-                init.mockRestore();
-            }
-        });
-
-        it('re-initialises the bedrock client from persisted config on boot', () => {
-            const init = jest.spyOn(llmClients.bedrock, 'init').mockImplementation(() => {});
-            try {
-                bootstrap({
-                    chrome: {storage: {local: {_llmProviderConfig: {
-                        bedrock: {accessKeyId: 'AKIA', secretAccessKey: 'secret', model: 'claude'},
-                    }}}},
-                });
-                expect(init).toHaveBeenCalledWith({
-                    accessKeyId: 'AKIA', secretAccessKey: 'secret', model: 'claude',
-                });
-            } finally {
-                init.mockRestore();
-            }
-        });
-
-        it('re-registers custom providers from persisted config on boot', () => {
-            const {dispatch} = bootstrap({
-                chrome: {storage: {local: {_llmProviderConfig: {custom: {
-                    claude: {serviceUrl: 'https://api.example', apiKey: 'k', model: 'claude-x'},
-                }}}}},
-            });
-            try {
-                expect(llmClients.claude).toBe(llmClients.custom);
-                const {sendResponse} = dispatch({action: 'getAllLlmProviders', needResponse: true}, senderFor(12));
-                expect(sendResponse.mock.calls[0][0].providers).toContain('claude');
-            } finally {
-                delete llmClients.claude;
-            }
-        });
-
-        /*
-         * The worker is woken BY the request, and reading the stored config back is
-         * asynchronous, so the request arrives first. Answering it from the registry
-         * as it stands at that moment is what reported "Please set up bedrock
-         * correctly" for credentials the user had configured, and a custom provider
-         * as not implemented, on the first chat after an idle period.
-         */
-        describe('a request that arrives before the stored config is read', () => {
-            const STORED = {storage: {local: {_llmProviderConfig: {
-                bedrock: {accessKeyId: 'AKIA', secretAccessKey: 'secret', model: 'claude'},
-                custom: {claude: {serviceUrl: 'https://api.example', apiKey: 'k', model: 'claude-x'}},
-            }}}, deferStorageReads: true};
-
-            it('holds the request until the providers are back, then dispatches it', () => {
-                const realCustom = llmClients.custom;
-                const custom = jest.spyOn(llmClients, 'custom').mockImplementation(() => {});
-                // the spy replaces the function, and registration goes through it
-                llmClients.custom.register = realCustom.register;
-                const {chrome, dispatch} = bootstrap({chrome: STORED});
-                try {
-                    dispatch({action: 'llmRequest', provider: 'claude', messages: []}, senderFor(12));
-
-                    // nothing is registered yet, and the frame must NOT be told so
-                    expect(custom).not.toHaveBeenCalled();
-                    expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(12, expect.objectContaining({
-                        subject: 'llmResponse',
-                    }), expect.anything());
-
-                    chrome.flushStorageReads();
-
-                    expect(custom).toHaveBeenCalledWith(
-                        expect.objectContaining({provider: 'claude'}), expect.any(Object));
-                } finally {
-                    custom.mockRestore();
-                    delete llmClients.claude;
-                }
-            });
-
-            it('initialises bedrock before the request reaches it', () => {
-                const init = jest.spyOn(llmClients.bedrock, 'init').mockImplementation(() => {});
-                const bedrock = jest.spyOn(llmClients, 'bedrock').mockImplementation(() => {});
-                // the spy replaces the function, so `init` has to hang off the spy too
-                llmClients.bedrock.init = init;
-                const {chrome, dispatch} = bootstrap({chrome: STORED});
-                try {
-                    dispatch({action: 'llmRequest', provider: 'bedrock', messages: []}, senderFor(12));
-                    expect(bedrock).not.toHaveBeenCalled();
-
-                    chrome.flushStorageReads();
-
-                    expect(init).toHaveBeenCalledWith(expect.objectContaining({accessKeyId: 'AKIA'}));
-                    expect(bedrock).toHaveBeenCalled();
-                } finally {
-                    bedrock.mockRestore();
-                    init.mockRestore();
-                    delete llmClients.claude;
-                }
-            });
-
-            it('lists the user\'s own providers rather than the built-in ones alone', () => {
-                const {chrome, dispatch} = bootstrap({chrome: STORED});
-                try {
-                    const {sendResponse, kept} = dispatch(
-                        {action: 'getAllLlmProviders', needResponse: true}, senderFor(12));
-                    // the channel is kept open instead of answering with a short list
-                    expect(kept).toBe(true);
-                    expect(sendResponse).not.toHaveBeenCalled();
-
-                    chrome.flushStorageReads();
-
-                    expect(sendResponse.mock.calls[0][0].providers).toContain('claude');
-                } finally {
-                    delete llmClients.claude;
-                }
-            });
-
-            /*
-             * A request must not be left waiting on a read that cannot happen: the
-             * frontend books the shared `llmResponse` handler for its duration, and a
-             * request that never completes disables every LLM feature in that frame
-             * until a reload. A chrome API throws synchronously once the extension
-             * context has been invalidated, so that throw releases the queue.
-             */
-            it('answers a request even when the config cannot be read at all', () => {
-                const {chrome, dispatch} = bootstrap({chrome: {
-                    storageReadThrows: new Error('Extension context invalidated'),
-                }});
-                dispatch({action: 'llmRequest', provider: 'nope', messages: []}, senderFor(12));
-
-                expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(12, expect.objectContaining({
-                    chunk: expect.stringContaining('no LLM provider nope'),
-                }), {frameId: 0});
-            });
-
-            /*
-             * The other way a read fails: accepted, then answered with `undefined` and
-             * chrome.runtime.lastError instead of items. Reaching into that answer
-             * throws INSIDE the storage callback, where the `try` above cannot catch it
-             * and nothing is left to release the queue -- so the request would hang.
-             */
-            it('answers a request when the read fails instead of returning items', () => {
-                const {chrome, dispatch} = bootstrap({chrome: {
-                    deferStorageReads: true,
-                    storageReadError: 'An unexpected error occurred',
-                }});
-                dispatch({action: 'llmRequest', provider: 'nope', messages: []}, senderFor(12));
-                expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
-                    12, expect.objectContaining({subject: 'llmResponse'}), expect.anything());
-
-                chrome.flushStorageReads();
-
-                expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(12, expect.objectContaining({
-                    chunk: expect.stringContaining('no LLM provider nope'),
-                }), {frameId: 0});
-                expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
-                    12, {subject: 'llmResponse', message: {}, done: true}, {frameId: 0});
-            });
-        });
-
-        /*
-         * The other order, and the one a page load actually produces: the boot read is
-         * issued, then a page reports what the snippets say. A read is answered from
-         * the state it was ISSUED in, so that answer predates what the page just
-         * persisted -- restoring on top of it would put the previous model or the
-         * previous credentials back, and the request waiting on the read is dispatched
-         * into exactly that.
-         */
-        describe('a page that reports the snippets while the read is in flight', () => {
-            const snippetSettings = (llm) => ({
-                action: 'updateSettings', scope: 'snippets', settings: {llm},
-            });
-
-            it('keeps the model the page reported rather than the stored one', () => {
-                const init = jest.spyOn(llmClients.bedrock, 'init').mockImplementation(() => {});
-                const {chrome, dispatch} = bootstrap({chrome: {
-                    deferStorageReads: true,
-                    storage: {local: {_llmProviderConfig: {bedrock: {
-                        accessKeyId: 'AKIA', secretAccessKey: 'secret', model: 'stale-model',
-                    }}}},
-                }});
-                try {
-                    dispatch(snippetSettings({bedrock: {
-                        accessKeyId: 'AKIA', secretAccessKey: 'secret', model: 'fresh-model',
-                    }}), senderFor(12));
-                    expect(init).toHaveBeenCalledWith(expect.objectContaining({model: 'fresh-model'}));
-
-                    chrome.flushStorageReads();
-
-                    // the stale answer landed and was ignored: no second init
-                    expect(init).toHaveBeenCalledTimes(1);
-                } finally {
-                    init.mockRestore();
-                }
-            });
-
-            it('still releases a request waiting on that read', () => {
-                const {chrome, dispatch} = bootstrap({chrome: {deferStorageReads: true}});
-                dispatch({action: 'llmRequest', provider: 'nope', messages: []}, senderFor(12));
-                dispatch(snippetSettings({ollama: {model: 'llama3.2'}}), senderFor(12));
-                expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
-                    12, expect.objectContaining({subject: 'llmResponse'}), expect.anything());
-
-                chrome.flushStorageReads();
-
-                expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(12, expect.objectContaining({
-                    chunk: expect.stringContaining('no LLM provider nope'),
-                }), {frameId: 0});
-            });
-
-            /*
-             * Snippets carrying no llm config say nothing about the providers stored
-             * earlier -- the same reason `_persistLlmProviderConfig` leaves the stored
-             * copy alone -- so such an update must not suppress the restore.
-             */
-            it('still restores when the snippets carry no providers at all', () => {
-                const {chrome, dispatch} = bootstrap({chrome: {
-                    deferStorageReads: true,
-                    storage: {local: {_llmProviderConfig: {custom: {
-                        claude: {serviceUrl: 'https://api.example', apiKey: 'k', model: 'claude-x'},
-                    }}}},
-                }});
-                try {
-                    dispatch({action: 'updateSettings', scope: 'snippets',
-                        settings: {showTabIndices: true}}, senderFor(12));
-
-                    chrome.flushStorageReads();
-
-                    expect(llmClients.claude).toBe(llmClients.custom);
-                } finally {
-                    delete llmClients.claude;
-                }
-            });
-        });
-
-        it('streams chunks and the final message back to the requesting frame', () => {
-            const {chrome, dispatch} = bootstrap();
-            llmClients.faux = (message, {onChunk, onComplete}) => {
-                onChunk('partial ');
-                onComplete({role: 'assistant', content: [{type: 'text', text: 'done'}]});
-            };
-            try {
-                dispatch({action: 'llmRequest', provider: 'faux', messages: []}, senderFor(12));
-                expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
-                    12, {subject: 'llmResponse', chunk: 'partial '}, {frameId: 0});
-                expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(12, {
-                    subject: 'llmResponse',
-                    message: {role: 'assistant', content: [{type: 'text', text: 'done'}]},
-                    done: true,
-                }, {frameId: 0});
-            } finally {
-                delete llmClients.faux;
-            }
-        });
-
-        it('leaves non-text content blocks untouched', () => {
-            const {chrome, dispatch} = bootstrap();
-            llmClients.faux = (message, {onComplete}) => {
-                onComplete({content: [{type: 'image', source: 'x'}]});
-            };
-            try {
-                dispatch({action: 'llmRequest', provider: 'faux', messages: []}, senderFor(12));
-                expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(12, expect.objectContaining({
-                    message: {content: [{type: 'image', source: 'x'}]},
-                }), {frameId: 0});
-            } finally {
-                delete llmClients.faux;
-            }
-        });
-
-        it('routes the reply through runtime messaging for a Safari extension page', () => {
-            const {chrome, dispatch} = bootstrap({browser: {name: 'Safari'}});
-            llmClients.faux = (message, {onChunk}) => onChunk('hi');
-            try {
-                dispatch({action: 'llmRequest', provider: 'faux', messages: []},
-                    {tab: {id: 12}, frameId: 0, origin: 'chrome-extension://surfingkeys'});
-                expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
-                    {subject: 'llmResponse', chunk: 'hi'});
-                expect(chrome.tabs.sendMessage).not.toHaveBeenCalled();
-            } finally {
-                delete llmClients.faux;
-            }
-        });
-
-        /*
-         * Requests overlap: a provider streams for as long as the model takes, and a
-         * chat in one tab does not stop the user asking in another (nor do two frames
-         * waking this worker together, which queue behind the provider read). Each
-         * reply has to reach the frame that ASKED -- one answer arriving in the wrong
-         * tab is also an asking frame left hanging on a reply it never gets, with its
-         * `llmResponse` booking held until a reload.
-         */
-        it('streams each of two overlapping requests back to its own frame', () => {
-            const {chrome, dispatch} = bootstrap();
-            const turns = [];
-            llmClients.faux = (message, callbacks) => turns.push(callbacks);
-            try {
-                dispatch({action: 'llmRequest', provider: 'faux', messages: []}, senderFor(11));
-                dispatch({action: 'llmRequest', provider: 'faux', messages: []}, senderFor(12));
-                expect(turns).toHaveLength(2);
-
-                // the FIRST request answers after the second has been accepted
-                turns[0].onChunk('for eleven');
-                turns[0].onComplete({content: [{type: 'text', text: 'eleven done'}]});
-                turns[1].onChunk('for twelve');
-
-                expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
-                    11, {subject: 'llmResponse', chunk: 'for eleven'}, {frameId: 0});
-                expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(11, {
-                    subject: 'llmResponse',
-                    message: {content: [{type: 'text', text: 'eleven done'}]},
-                    done: true,
-                }, {frameId: 0});
-                expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
-                    12, {subject: 'llmResponse', chunk: 'for twelve'}, {frameId: 0});
-                // nothing meant for one tab was delivered to the other
-                const routed = chrome.tabs.sendMessage.mock.calls
-                    .filter((c) => c[1] && c[1].subject === 'llmResponse')
-                    .map((c) => [c[0], c[1].chunk || c[1].message]);
-                expect(routed).toEqual([
-                    [11, 'for eleven'],
-                    [11, {content: [{type: 'text', text: 'eleven done'}]}],
-                    [12, 'for twelve'],
-                ]);
-            } finally {
-                delete llmClients.faux;
-            }
-        });
-
-        // the same two frames, both queued behind the boot read: whichever asked last
-        // must not become the destination of the one that asked first
-        it('keeps the frames apart when both requests waited for the provider read', () => {
-            const {chrome, dispatch} = bootstrap({chrome: {deferStorageReads: true}});
-            const turns = [];
-            llmClients.faux = (message, callbacks) => turns.push(callbacks);
-            try {
-                dispatch({action: 'llmRequest', provider: 'faux', messages: []}, senderFor(11));
-                dispatch({action: 'llmRequest', provider: 'faux', messages: []}, senderFor(12));
-                expect(turns).toHaveLength(0);
-
-                chrome.flushStorageReads();
-
-                expect(turns).toHaveLength(2);
-                turns[0].onChunk('for eleven');
-                turns[1].onChunk('for twelve');
-                expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
-                    11, {subject: 'llmResponse', chunk: 'for eleven'}, {frameId: 0});
-                expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
-                    12, {subject: 'llmResponse', chunk: 'for twelve'}, {frameId: 0});
-            } finally {
-                delete llmClients.faux;
-            }
-        });
-    });
-
     describe('image requests', () => {
         it('re-encodes the fetched image as a data url', async () => {
             mockFetchText('binary');
@@ -3588,147 +2437,4 @@ describe('start', () => {
         });
     });
 
-    describe('llm text decoding', () => {
-        it('passes through a chunk that is not latin1-encoded utf8', () => {
-            const {chrome, dispatch} = bootstrap();
-            // decodeURIComponent(escape(...)) throws on this, so toUTF8 must fall back
-            llmClients.faux = (message, {onChunk}) => onChunk('caf\xe9');
-            try {
-                dispatch({action: 'llmRequest', provider: 'faux', messages: []}, senderFor(12));
-                expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
-                    12, {subject: 'llmResponse', chunk: 'caf\xe9'}, {frameId: 0});
-            } finally {
-                delete llmClients.faux;
-            }
-        });
-
-        it('repairs a latin1-mangled utf8 chunk', () => {
-            const {chrome, dispatch} = bootstrap();
-            llmClients.faux = (message, {onChunk}) => onChunk('caf\xc3\xa9');
-            try {
-                dispatch({action: 'llmRequest', provider: 'faux', messages: []}, senderFor(12));
-                expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
-                    12, {subject: 'llmResponse', chunk: 'café'}, {frameId: 0});
-            } finally {
-                delete llmClients.faux;
-            }
-        });
-    });
-    /*
-     * Stopping a chat mid-answer: llmchat.js `stopTurn` -> `llmAbort` -> the function
-     * the provider returned. A stub provider stands in for a real one, since what is
-     * under test is the bookkeeping around it rather than any provider's stream: what
-     * gets cancelled, and what the frame hears afterwards.
-     */
-    describe('aborting an llm request', () => {
-        const request = (requestId) => (
-            {action: 'llmRequest', provider: 'faux', requestId, messages: []});
-        const llmReplies = (chrome) => chrome.tabs.sendMessage.mock.calls
-            .filter((c) => c[1] && c[1].subject === 'llmResponse');
-
-        let faux;
-        beforeEach(() => {
-            // one record per request, since a frame's requests come one after another
-            // and each returns a canceller of its own
-            faux = jest.fn((message, opts) => {
-                const abort = jest.fn();
-                faux.requests.push({requestId: message.requestId, opts, abort});
-                return abort;
-            });
-            faux.requests = [];
-            llmClients.faux = faux;
-        });
-        afterEach(() => {
-            delete llmClients.faux;
-        });
-
-        it('cancels the connection the frame has in flight', () => {
-            const {dispatch} = bootstrap();
-            dispatch(request(1), senderFor(12));
-
-            dispatch({action: 'llmAbort', requestId: 1}, senderFor(12));
-
-            expect(faux.requests[0].abort).toHaveBeenCalled();
-        });
-
-        /*
-         * Cancelling a fetch does not stop it reporting -- the rejection reaches
-         * `fail`, which sends a chunk and a completion. Those must not reach the frame:
-         * by the time they arrive it may have asked something new and booked
-         * `llmResponse` again, and nothing in a reply says which request it answers, so
-         * they would land in the answer to the new question and release its booking
-         * early.
-         */
-        it('silences a cancelled request instead of letting its reply land', () => {
-            const {chrome, dispatch} = bootstrap();
-            dispatch(request(1), senderFor(12));
-            dispatch({action: 'llmAbort', requestId: 1}, senderFor(12));
-
-            faux.requests[0].opts.onChunk('half an answer');
-            faux.requests[0].opts.onComplete({role: 'assistant', content: 'half an answer'});
-
-            expect(llmReplies(chrome)).toHaveLength(0);
-        });
-
-        /*
-         * An abort names the request it was sent for, and one naming a request this
-         * frame is no longer running does nothing. Cancelling the wrong one would be
-         * unrecoverable: it is silenced by the rule above, so the frame would wait for
-         * an answer that never comes, holding the shared booking, with every LLM
-         * feature in it dead until a reload.
-         */
-        it('ignores an abort that names a request the frame is no longer running', () => {
-            const {chrome, dispatch} = bootstrap();
-            dispatch(request(1), senderFor(12));
-            dispatch({action: 'llmAbort', requestId: 1}, senderFor(12));
-            // the user asks something else, and the stopped turn's abort is delivered
-            // only now
-            dispatch(request(2), senderFor(12));
-            dispatch({action: 'llmAbort', requestId: 1}, senderFor(12));
-
-            const asked = faux.requests[1];
-            expect(asked.abort).not.toHaveBeenCalled();
-            asked.opts.onComplete({role: 'assistant', content: 'the answer'});
-            expect(llmReplies(chrome)).toHaveLength(1);
-        });
-
-        it('cancels only the frame that asked', () => {
-            const {dispatch} = bootstrap();
-            dispatch(request(1), senderFor(11));
-            dispatch(request(1), senderFor(12));
-
-            dispatch({action: 'llmAbort', requestId: 1}, senderFor(11));
-
-            expect(faux.requests[0].abort).toHaveBeenCalled();
-            expect(faux.requests[1].abort).not.toHaveBeenCalled();
-        });
-
-        /*
-         * A request stopped while it is still queued behind the boot-time config read
-         * (see whenLlmProvidersReady) has nothing to cancel yet, so not starting it is
-         * the cancellation.
-         */
-        it('never starts a request stopped while queued behind the config read', () => {
-            const {chrome, dispatch} = bootstrap({chrome: {deferStorageReads: true}});
-            dispatch(request(1), senderFor(12));
-            dispatch({action: 'llmAbort', requestId: 1}, senderFor(12));
-
-            chrome.flushStorageReads();
-
-            expect(faux).not.toHaveBeenCalled();
-            expect(llmReplies(chrome)).toHaveLength(0);
-        });
-
-        // an abort races a reply that was already on its way, and the caller cannot
-        // know which won
-        it('does nothing when the frame has nothing in flight', () => {
-            const {chrome, dispatch} = bootstrap();
-            dispatch(request(1), senderFor(12));
-            faux.requests[0].opts.onComplete({role: 'assistant', content: 'the answer'});
-
-            expect(() => dispatch({action: 'llmAbort', requestId: 1}, senderFor(12))).not.toThrow();
-            expect(faux.requests[0].abort).not.toHaveBeenCalled();
-            expect(llmReplies(chrome)).toHaveLength(1);
-        });
-    });
 });

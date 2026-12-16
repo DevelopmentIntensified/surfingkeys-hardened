@@ -52,7 +52,7 @@ describe('channel names', () => {
     });
 
     it('leaves the name bare in an extension document', () => {
-        // options.html, markdown.html and neovim.html each load content.js next to
+        // options.html and markdown.html each load content.js next to
         // their own bundle, and the two only meet on a name both can derive.
         const {skChannelScope, skEventName} = load(chromeStub('http://localhost/'));
         expect(skChannelScope()).toBe('');
@@ -111,7 +111,7 @@ describe('background message listener', () => {
         const {runtime, addListener} = load();
         runtime.on('settingsUpdated', () => {});
         runtime.on('tabActivated', () => {});
-        expect(runtime.bookMessage('llmResponse', () => {})).toBe(true);
+        expect(runtime.bookMessage('someResponse', () => {})).toBe(true);
         expect(addListener).toHaveBeenCalledTimes(1);
     });
 

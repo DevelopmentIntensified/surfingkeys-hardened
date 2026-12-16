@@ -1,15 +1,13 @@
 {
-  "presets": [["@babel/preset-env", { "modules": "commonjs" }], "@babel/preset-typescript"],
-  "plugins": [
-    "@babel/plugin-transform-runtime",
+  "presets": [
     [
-      "module-resolver",
+      "@babel/preset-env",
       {
-        "root": ["."],
-        "alias": {
-          "src": "./src"
-        }
+        "modules": "commonjs"
       }
     ]
+  ],
+  "plugins": [
+    "@babel/plugin-transform-runtime"
   ]
 }

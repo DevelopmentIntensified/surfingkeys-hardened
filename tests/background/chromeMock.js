@@ -156,8 +156,6 @@ function createChromeMock(opts = {}) {
             setUninstallURL: jest.fn(),
             reload: jest.fn(),
             sendMessage: jest.fn(),
-            sendNativeMessage: jest.fn((id, msg, cb) => cb && cb({ nativeReply: msg.command })),
-            connectNative: jest.fn(),
             onMessage: makeEvent(),
             onInstalled: makeEvent(),
             onUserScriptMessage: makeEvent(),
@@ -242,7 +240,6 @@ function createChromeMock(opts = {}) {
         scripting: { executeScript: jest.fn((injection, cb) => cb && cb([])) },
         action: { setIcon: jest.fn() },
         browserAction: { setIcon: jest.fn() },
-        proxy: { settings: { set: jest.fn(), clear: jest.fn() } },
     };
 
     // Answer every storage read held back by `deferStorageReads`, in the order they
@@ -288,7 +285,6 @@ function createBrowserStub(opts = {}) {
         loadRawSettings: jest.fn((keys, cb, defaultSet) => {
             cb(subset(Object.assign({}, defaultSet, settings), keys));
         }),
-        _applyProxySettings: jest.fn(),
         _getContainerName: jest.fn(() => undefined),
         getLatestHistoryItem: jest.fn((text, maxResults, cb) => cb([])),
         ...rest,

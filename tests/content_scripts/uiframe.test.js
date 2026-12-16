@@ -3,7 +3,7 @@
  * (uiframe.js). A window message carries no proof of who sent it -- a frame's page
  * script can post anything its content script can -- so nothing posted at this
  * window may reach the frontend or come back as an answer from it: the omnibar runs
- * commands such as `setProxy`, and the content side runs `executeUserCommand`.
+ * commands such as `listVoices`, and the content side runs `executeUserCommand`.
  */
 describe('ui host relay', () => {
     const EXTENSION = 'chrome-extension://surfingkeys';
@@ -51,26 +51,26 @@ describe('ui host relay', () => {
     const relayedToFrames = () => sendMessage.mock.calls
         .map((c) => c[0])
         .filter((m) => m.action === 'relayToFrame');
-    const setProxy = {toFrontend: true, action: 'executeCommand', cmdline: 'setProxyMode always'};
+    const userCommand = {toFrontend: true, action: 'executeCommand', cmdline: 'listVoices'};
 
     it('ignores a command page script posts at the top window', () => {
-        post({surfingkeys_uihost_data: setProxy});
+        post({surfingkeys_uihost_data: userCommand});
         expect(frontendGot()).toEqual([]);
     });
 
     it('ignores a command a child frame posts, whatever origin it claims in the data', () => {
-        post({surfingkeys_uihost_data: {...setProxy, origin: EXTENSION}}, {origin: 'https://ads.example'});
+        post({surfingkeys_uihost_data: {...userCommand, origin: EXTENSION}}, {origin: 'https://ads.example'});
         expect(frontendGot()).toEqual([]);
     });
 
     it('forwards what the top frame\'s content script hands it directly', () => {
-        uiHost.receiveFromTop(setProxy);
-        expect(frontendGot()).toEqual([setProxy]);
+        uiHost.receiveFromTop(userCommand);
+        expect(frontendGot()).toEqual([userCommand]);
     });
 
     it('forwards what a child frame sent through the background', () => {
-        uiHost.receiveFromFrame(setProxy, 3, 'd3');
-        expect(frontendGot()).toEqual([setProxy]);
+        uiHost.receiveFromFrame(userCommand, 3, 'd3');
+        expect(frontendGot()).toEqual([userCommand]);
     });
 
     it('takes no answer for the content side from page script', () => {

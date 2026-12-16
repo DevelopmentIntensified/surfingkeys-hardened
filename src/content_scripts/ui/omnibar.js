@@ -1,7 +1,6 @@
 import Trie from '../common/trie';
 import KeyboardUtils from '../common/keyboardUtils';
 import Mode from '../common/mode';
-import { debounce } from 'lodash';
 import {
     filterByTitleOrUrl,
     regexFromString,
@@ -26,6 +25,27 @@ import { RUNTIME, runtime } from '../common/runtime.js';
 
 const separator = '➤';
 const separatorHtml = `<span class='separator'>${separator}</span>`;
+
+
+/*
+ * Wait until `fn` has not been called for `wait` milliseconds, then call it once.
+ * `.cancel()` drops a call that is still waiting.
+ */
+function debounce(fn, wait) {
+    let timer = null;
+    const debounced = function(...args) {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            timer = null;
+            fn.apply(this, args);
+        }, wait);
+    };
+    debounced.cancel = function() {
+        clearTimeout(timer);
+        timer = null;
+    };
+    return debounced;
+}
 
 function createOmnibar(front, clipboard) {
     var self = new Mode("Omnibar");

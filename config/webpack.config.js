@@ -163,22 +163,10 @@ module.exports = (env, argv) => {
             filename: '[name].js',
         },
         resolve: {
-            extensions: ['.ts', '.js'],
+            extensions: ['.js'],
         },
         module: {
             rules: [
-                {
-                    test: /\.ts$/,
-                    exclude: /node_modules/,
-                    loader: 'ts-loader',
-                },
-                {
-                    test: /\.css$/,
-                    use: [
-                        { loader: "style-loader", options: { injectType: "linkTag" } },
-                        { loader: "file-loader" },
-                    ]
-                },
                 {
                     test: /purify.js/,
                     use: [
@@ -209,24 +197,12 @@ module.exports = (env, argv) => {
             libraryTarget: 'module',
         },
         resolve: {
-            extensions: ['.ts', '.js'],
+            extensions: ['.js'],
         },
         target: 'web',
         entry: moduleEntries,
         module: {
             rules: [
-                {
-                    test: /\.ts$/,
-                    exclude: /node_modules/,
-                    loader: 'ts-loader',
-                },
-                {
-                    test: /\.css$/,
-                    use: [
-                        { loader: "style-loader", options: { injectType: "linkTag" } },
-                        { loader: "file-loader" },
-                    ]
-                },
             ],
         },
         optimization: {
