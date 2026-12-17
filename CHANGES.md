@@ -140,3 +140,5 @@ viewer on Chrome).
 - Removed the image file `sk.xcf` and the test pages that only the removed screenshot
   tests used.
 - Removed `.gitattributes` (see section 3b).
+- `package-lock.json` is now committed, so every build installs exactly the same
+  dependency versions. Use `npm ci` to install from it.

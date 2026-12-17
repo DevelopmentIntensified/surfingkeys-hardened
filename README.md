@@ -80,7 +80,7 @@ There is no store listing. You build the extension yourself and load it into you
 You need [Node.js](https://nodejs.org/) version 22 or newer.
 
 ```sh
-npm install
+npm ci                                  # installs the exact versions in package-lock.json
 npm run build:prod                      # Chrome, Edge, Brave and other Chromium browsers
 browser=firefox npm run build:prod      # Firefox
 ```
