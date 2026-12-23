@@ -1,13 +1,20 @@
 name: Release
 
-# Runs when a version tag such as v1.19.5-hardened.1 is pushed. GitHub builds the
-# extension from that exact commit, runs the tests, and publishes the zip files and
-# their checksums as a release.
+# GitHub builds the extension, runs the tests, and publishes the zip files and their
+# checksums as a release. Start it either way:
+#   - Actions tab > Release > Run workflow, and type a tag such as v1.19.5-hardened.1
+#     (the tag is created on the commit that was built), or
+#   - push a version tag such as v1.19.5-hardened.1.
 
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create, for example v1.19.5-hardened.1'
+        required: true
 
 permissions:
   contents: write   # needed to create the release and upload files to it
@@ -46,7 +53,9 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" release/* \
-            --title "Surfingkeys Hardened ${GITHUB_REF_NAME#v}" \
+          gh release create "$TAG" release/* \
+            --target "$GITHUB_SHA" \
+            --title "Surfingkeys Hardened ${TAG#v}" \
             --notes-file .github/release-notes.md
