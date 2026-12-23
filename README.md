@@ -73,7 +73,10 @@ one is used for.
 
 ## Install
 
-There is no store listing. You build the extension yourself and load it into your browser.
+There is no store listing. Either download a ready-made build from the
+[Releases page](https://github.com/DevelopmentIntensified/surfingkeys-hardened/releases)
+(built by GitHub from the published source, with SHA-256 checksums), or build it
+yourself as shown below.
 
 ### 1. Build
 
