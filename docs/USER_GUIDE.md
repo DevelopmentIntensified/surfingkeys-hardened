@@ -189,6 +189,8 @@ The omnibar provides various functions that need user input, for example,
 
 In omnibar opened with `t`:
 
+When the top result for what you typed is an open tab, it is selected for you, so `Enter` switches to that tab instead of searching the web. To search the web instead, press `Shift-Tab` first to clear the selection, or start with `og` / `od`.
+
 `Ctrl-d` to delete from bookmarks or history
 
 In omnibar opened with `b`:
@@ -250,6 +252,8 @@ If you prefer to use omnibar always, use below mapping:
 which works same as:
 
     settings.tabsThreshold = 0;
+
+In this omnibar, `Enter` switches to the top matching tab. If no tab matches, it does nothing.
 
 The tabs are displayed in MRU order by default, either in the omnibar or the overlay. If you want them in natural order, use:
 
