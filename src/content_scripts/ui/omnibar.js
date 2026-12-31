@@ -748,9 +748,11 @@ function createOmnibar(front, clipboard) {
         });
         self.resultsDiv.append(ul);
         items = self.resultsDiv.querySelectorAll("#sk_omnibarSearchResult>ul>li");
-        if (runtime.conf.focusFirstCandidate || handler.focusFirstCandidate) {
-            var fi = (getPosition() === "bottom") ? items.length - 1 : 0;
-            items[fi].classList.add('focused');
+        const first = items[(getPosition() === "bottom") ? items.length - 1 : 0];
+        const isTopTab = handler.focusTopTab && self.input.value.trim() !== ""
+            && first && first.uid && first.uid[0] === 'T';
+        if (first && (runtime.conf.focusFirstCandidate || handler.focusFirstCandidate || isTopTab)) {
+            first.classList.add('focused');
         }
         if (getPosition() === "bottom" && items.length > 0) {
             scrollIntoViewIfNeeded(items[items.length-1]);
@@ -799,9 +801,12 @@ function createOmnibar(front, clipboard) {
             });
         });
     }));
-    self.addHandler('URLs', OpenURLs(separatorHtml, self, () => {
+    const openURLs = OpenURLs(separatorHtml, self, () => {
         return new Promise((resolve, reject) => {
             RUNTIME('getTabs', {
+                // 0 lists the most recently used tabs first, without the current one
+                // (unless settings.tabsMRUOrder is off).
+                tabsThreshold: 0,
                 queryInfo: runtime.conf.omnibarTabsQuery
             }, function(response) {
                 var results = response.tabs;
@@ -820,7 +825,21 @@ function createOmnibar(front, clipboard) {
                 });
             });
         });
-    }));
+    });
+    // While searching, Enter goes to the top result if it is an open tab.
+    openURLs.focusTopTab = true;
+    openURLs.onEnter = function() {
+        if (openURLs.isUpToDate()) {
+            return self.openFocused.call(openURLs);
+        }
+        // Enter came before the results for the typed text: wait for them, so that
+        // it acts on the right tab.
+        openURLs.refresh(() => {
+            self.openFocused.call(openURLs) && front.hidePopup();
+        });
+        return false;
+    };
+    self.addHandler('URLs', openURLs);
     self.addHandler('RecentlyClosed', OpenURLs(`Recently closed${separatorHtml}`, self, () => {
         return new Promise((resolve, reject) => {
             RUNTIME('getRecentlyClosed', null, function(response) {
@@ -1107,15 +1126,18 @@ function AddBookmark(omnibar) {
 }
 
 function OpenURLs(prompt, omnibar, queryFn) {
-    var self = { prompt }, sequenceNumber;
+    var self = { prompt }, sequenceNumber = 0, listedQuery = null;
 
-    const queryAndList = () => {
+    const queryAndList = (onListed) => {
         let myseq = ++sequenceNumber;
+        const query = omnibar.input.value;
         queryFn().then((urls) => {
             if (myseq === sequenceNumber) {
                 var val = omnibar.input.value;
                 omnibar.detectAndInsertURLItem(val, urls);
                 omnibar.listURLs(urls, false);
+                listedQuery = query;
+                onListed && onListed();
             }
         });
     };
@@ -1123,12 +1145,21 @@ function OpenURLs(prompt, omnibar, queryFn) {
         if (arg) {
             omnibar.input.value = arg;
         }
-        sequenceNumber = 0;
         queryAndList();
     };
-    self.onInput = debounce(queryAndList, 200);
+    self.onInput = debounce(() => queryAndList(), 200);
     self.onClose = function() {
         self.onInput.cancel();
+        // Drop any results still on their way.
+        sequenceNumber++;
+        listedQuery = null;
+    };
+    // Whether the listed results are for the text now in the input.
+    self.isUpToDate = () => listedQuery === omnibar.input.value;
+    // List the results for the current text now, then call `onListed`.
+    self.refresh = function(onListed) {
+        self.onInput.cancel();
+        queryAndList(onListed);
     };
 
     self.onReset = function() {
@@ -1175,7 +1206,10 @@ function OpenTabs(omnibar) {
             getTabsArgs = {queryInfo: {currentWindow: false}};
         } else {
             self.prompt = `tabs${separatorHtml}`;
-            self.onEnter = omnibar.openFocused.bind(self);
+            // With no matching tab, stay open rather than search the web.
+            self.onEnter = function() {
+                return omnibar.resultsDiv.querySelector('li.focused') ? omnibar.openFocused.call(self) : false;
+            };
             getTabsArgs = {};
             if (args && typeof(args.filter) === 'string') {
                 getTabsArgs.filter = args.filter;
